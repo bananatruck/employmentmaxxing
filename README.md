@@ -33,7 +33,8 @@ Employmentmaxxing directly scrapes official company career portals (Greenhouse &
 ### 1. Installation
 
 ```bash
-cd /home/kesh/Documents/Projects/employmentmaxxing/backend
+git clone https://github.com/bananatruck/employmentmaxxing.git
+cd employmentmaxxing/backend
 
 # Create virtual environment and install dependencies
 python3 -m venv venv
