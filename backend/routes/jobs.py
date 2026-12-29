@@ -5,6 +5,7 @@ multi-category checkboxes, Released Date sorting, and 30-day freshness.
 """
 
 import json
+from typing import Literal
 from fastapi import APIRouter, Query, HTTPException
 import database
 
@@ -26,7 +27,7 @@ def list_jobs(
     source: str | None = None,
     search: str | None = None,
     max_days_old: int = Query(30, description="Max posting age in days"),
-    sort_by: str = Query("earliest_release", enum=["highest_match", "earliest_release", "date_scraped", "company"]),
+    sort_by: Literal["highest_match", "earliest_release", "date_scraped", "company"] = "earliest_release",
     ats_provider: str | None = Query(None, description="Filter by ATS provider (greenhouse, workday)"),
     ats_board_key: str | None = Query(None, description="Filter by ATS board key"),
 ):

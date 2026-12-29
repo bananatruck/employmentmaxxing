@@ -3,46 +3,23 @@ Employmentmaxxing — Scrape Control & ATS Status API Routes
 Provides endpoints for triggering manual ATS scans and querying coverage telemetry.
 """
 
-import asyncio
 from typing import Any
-from fastapi import APIRouter, Query, HTTPException, BackgroundTasks, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
 import database
 from database import is_ats_run_locked
-from scrapers.ats_engine import run_ats_incremental_scan
+from scheduler import run_full_pipeline
 
 router = APIRouter(prefix="/api/scrape", tags=["Scrape Controls"])
 
 
 @router.post("/trigger", status_code=status.HTTP_202_ACCEPTED)
-async def trigger_manual_scrape(
-    background_tasks: BackgroundTasks,
-    providers: str | None = Query(None, description="Comma-separated list of providers to scan, e.g. greenhouse,workday"),
-):
-    """
-    Trigger manual ATS incremental scan.
-    Returns 409 Conflict if scan is already running.
-    """
-    lock_info = is_ats_run_locked()
-    if lock_info.get("is_locked"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "error": "already_running",
-                "message": f"An ATS scrape task is already running (locked by {lock_info.get('locked_by')} since {lock_info.get('locked_at')}).",
-            },
-        )
-
-    provider_list = [p.strip().lower() for p in providers.split(",") if p.strip()] if providers else ["greenhouse", "workday"]
-
-    # Launch in background task
-    background_tasks.add_task(run_ats_incremental_scan, providers=provider_list)
-
-    return {
-        "status": "accepted",
-        "message": f"Triggered ATS incremental scan for providers: {', '.join(provider_list)}",
-        "providers": provider_list,
-    }
+def trigger_manual_scrape(background_tasks: BackgroundTasks):
+    """Run the whole update now, the same one the schedule runs. 409 when one is under way."""
+    if is_ats_run_locked().get("is_locked"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "An update is already running.")
+    background_tasks.add_task(run_full_pipeline)
+    return {"status": "accepted"}
 
 
 @router.get("/status")

@@ -10,6 +10,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from fastapi.testclient import TestClient
+import database
 from main import app
 
 client = TestClient(app)
@@ -21,14 +22,12 @@ def test_health_endpoint():
     data = resp.json()
     assert data["status"] == "healthy"
     assert data["app"] == "Employmentmaxxing"
-    print("✅ Health check passed")
 
 
 def test_root_index_html():
     resp = client.get("/")
     assert resp.status_code == 200
     assert "<title>Employmentmaxxing" in resp.text
-    print("✅ Root SPA index.html serving passed")
 
 
 def test_static_assets():
@@ -39,7 +38,6 @@ def test_static_assets():
     js_resp = client.get("/static/js/app.js")
     assert js_resp.status_code == 200
     assert "class" in js_resp.text or "document" in js_resp.text or "import" in js_resp.text
-    print("✅ Static CSS & JS assets serving passed")
 
 
 def test_jobs_api():
@@ -49,7 +47,6 @@ def test_jobs_api():
     assert "jobs" in data
     assert "total" in data
     assert len(data["jobs"]) <= 10
-    print(f"✅ Jobs API returned {len(data['jobs'])} jobs out of {data['total']} total")
 
 
 def test_jobs_api_filtering():
@@ -58,76 +55,76 @@ def test_jobs_api_filtering():
     data = resp.json()
     for job in data["jobs"]:
         assert job["job_type"] == "AI/ML"
-    print("✅ Jobs API filtering by category (AI/ML) passed")
 
 
 def test_scrape_status_api():
     resp = client.get("/api/scrape/status")
     assert resp.status_code == 200
     data = resp.json()
-    print("Scrape status response:", data)
     assert "boards_summary" in data
     assert "jobs_summary" in data
-    print("✅ Scrape Status API telemetry passed")
 
 
-def test_scrape_trigger_api():
-    resp = client.post("/api/scrape/trigger?providers=greenhouse,workday")
-    assert resp.status_code in (202, 409)
-    if resp.status_code == 202:
-        data = resp.json()
-        assert data["status"] == "accepted"
-        assert "greenhouse" in data["providers"]
-    print("✅ Scrape Trigger API endpoint passed")
+def add_job(**over):
+    job = {
+        "title": "Software Engineering Intern", "company": "Acme", "location": "Austin, TX",
+        "description": "Python and PostgreSQL.", "apply_url": "https://acme.example/jobs/1", "source": "test",
+        "experience_level": "intern", "job_type": "SWE", **over,
+    }
+    assert database.insert_job(job)
+    return client.get("/api/jobs").json()["jobs"][0]["id"]
 
 
-def test_profile_api():
-    resp = client.get("/api/profile")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "name" in data
-    assert "skills" in data
-    print(f"✅ Profile API returned user: {data['name']} ({len(data['skills'])} skills)")
+def test_scrape_trigger_runs_the_whole_update_once(monkeypatch):
+    runs = []
+    monkeypatch.setattr("routes.scrape.run_full_pipeline", lambda: runs.append(1))
+    assert client.post("/api/scrape/trigger").status_code == 202
+    assert runs == [1]
+    database.acquire_ats_run_lock("test")
+    assert client.post("/api/scrape/trigger").status_code == 409
 
 
-def test_resume_endpoint():
-    resp = client.get("/api/profile/resume")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["filename"] == "Keshav_Jindal.pdf"
-    assert data["exists"] is True
-    assert data["url"] == "/static/Keshav_Jindal.pdf"
-    print("✅ Profile Resume PDF metadata endpoint passed")
+def test_a_new_install_knows_nothing_about_you():
+    profile = client.get("/api/profile").json()
+    assert (profile["name"], profile["skills"]) == ("", [])
+
+
+def test_saving_the_profile_scores_jobs_again():
+    from analysis.jd_parser import run_analysis_pipeline
+
+    job_id = add_job()
+    run_analysis_pipeline()
+
+    def score():
+        return client.get(f"/api/jobs/{job_id}").json()["skill_match_pct"]
+
+    client.post("/api/profile", json={"skills": ["Python"]})
+    assert score() == 50
+    client.post("/api/profile", json={"skills": ["Python", "PostgreSQL"]})
+    assert score() == 100
 
 
 def test_applications_crud():
-    jobs_resp = client.get("/api/jobs?limit=1")
-    assert jobs_resp.status_code == 200
-    jobs_data = jobs_resp.json()
-    if len(jobs_data["jobs"]) == 0:
-        print("⚠️ Skipped applications CRUD test (no jobs in DB)")
-        return
-    valid_job_id = jobs_data["jobs"][0]["id"]
+    job_id = add_job()
+    app_id = client.post("/api/applications", json={"job_id": job_id, "status": "applied"}).json()["id"]
+    assert client.patch(f"/api/applications/{app_id}", json={"status": "screening"}).status_code == 200
+    assert client.get("/api/applications").json()[0]["status"] == "screening"
+    client.delete(f"/api/applications/{app_id}")
+    assert client.get("/api/applications").json() == []
 
-    new_app = {
-        "job_id": valid_job_id,
-        "status": "applied",
-        "notes": "Automated system test note"
-    }
-    create_resp = client.post("/api/applications", json=new_app)
-    assert create_resp.status_code == 200
-    created = create_resp.json()
-    assert created["status"] == "success"
-    app_id = created["id"]
 
-    patch_resp = client.patch(f"/api/applications/{app_id}", json={"status": "screening", "notes": "Passed phone screen"})
-    assert patch_resp.status_code == 200
-    updated = patch_resp.json()
-    assert updated["status"] == "success"
+def test_cleaning_never_drops_a_job_you_are_tracking():
+    from clean_html import sanitize_all_jobs
 
-    del_resp = client.delete(f"/api/applications/{app_id}")
-    assert del_resp.status_code == 200
-    print("✅ Applications CRUD operations passed")
+    job_id = add_job(title="Senior Software Engineer", experience_level="full_time")
+    client.post("/api/applications", json={"job_id": job_id})
+    sanitize_all_jobs()
+    assert client.get("/api/applications").json()[0]["title"] == "Senior Software Engineer"
+
+
+def test_other_websites_cannot_read_the_api():
+    answer = client.get("/api/applications", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in answer.headers
 
 
 def test_analytics_api():
@@ -137,19 +134,3 @@ def test_analytics_api():
     assert "total_jobs" in data
     assert "total_scored" in data
     assert "jobs_by_type" in data
-    print(f"✅ Analytics API returned {data['total_jobs']} jobs and metrics")
-
-
-if __name__ == "__main__":
-    test_health_endpoint()
-    test_root_index_html()
-    test_static_assets()
-    test_jobs_api()
-    test_jobs_api_filtering()
-    test_scrape_status_api()
-    test_scrape_trigger_api()
-    test_profile_api()
-    test_resume_endpoint()
-    test_applications_crud()
-    test_analytics_api()
-    print("\n🎉 ALL FUNCTIONALITY VERIFICATION TESTS PASSED SUCCESSFULLY!")
