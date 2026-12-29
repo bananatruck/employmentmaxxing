@@ -85,6 +85,27 @@ def analyze_job_with_ai(job: dict) -> dict | None:
     return analysis
 
 
+# Everyday words and letters. They count only when written as a language in a list or after a joining word.
+_LANGUAGE_WORDS = {"go", "c", "r"}
+# Everyday words that are a tool only with a capital letter.
+_PROPER_NAMES = {"react", "spark", "ray", "swift", "shell", "rust", "ruby", "julia", "triton", "stim", "braket", "flask", "agile"}
+_NOT_IN_POSTINGS = {"cv", "spring"}  # a resume and a season far more often than a skill
+
+
+def _mentions(alias: str, text: str) -> bool:
+    if alias in _NOT_IN_POSTINGS:
+        return False
+    if alias in _PROPER_NAMES:
+        return bool(re.search(rf"\b{alias.capitalize()}\b", text))
+    if alias in _LANGUAGE_WORDS:
+        name = alias.capitalize()
+        before = r"(?:[,/(:]\s*|\b(?:in|or|and|with|like|using|know)\s+)"
+        after = r"(?=\s*(?:[,/).;]|$)|\s+(?:or|and|programming|code|language|developer|engineer)\b)"
+        return bool(re.search(before + name + after, text))
+    # Whole words only: "scala" is not in "scalable". Not \b, which fails after "c++".
+    return bool(re.search(rf"(?<![\w+#]){re.escape(alias)}(?![\w+#])", text, re.IGNORECASE))
+
+
 def analyze_job_with_regex(job: dict) -> dict:
     """
     Fallback: Extract basic structured data using regex patterns.
@@ -94,15 +115,11 @@ def analyze_job_with_regex(job: dict) -> dict:
     title = job.get("title", "").lower()
     full_text = f"{title} {description}"
 
-    # Extract skills by matching against our taxonomy
+    original = f"{job.get('title') or ''}: {job.get('description') or ''}"
     required_skills = []
     for alias, canonical in SKILL_ALIASES.items():
-        # Whole words only: "scala" is not in "scalable". Not \b, which fails after "c++".
-        pattern = rf"(?<![\w+#]){re.escape(alias)}(?![\w+#])"
-
-        if re.search(pattern, full_text, re.IGNORECASE):
-            if canonical not in required_skills:
-                required_skills.append(canonical)
+        if canonical not in required_skills and _mentions(alias, original):
+            required_skills.append(canonical)
 
     # Extract years of experience
     years_exp = 0

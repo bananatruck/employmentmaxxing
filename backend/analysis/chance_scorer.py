@@ -237,7 +237,7 @@ Respond ONLY with JSON:
 def _plain_take(skill_analysis: dict) -> str:
     matched, missing = skill_analysis["matched"], skill_analysis["missing"]
     if not matched and not missing:
-        return "No skills were found in this posting, so the score rests on the other factors. Read the posting itself."
+        return "No skills were found in this posting, so there is no score. Read the posting itself."
     text = f"You have {len(matched)} of the {len(matched) + len(missing)} skills found in this posting."
     return f"{text} Not in your profile: {', '.join(missing[:4])}." if missing else text
 
@@ -347,12 +347,15 @@ def score_job(job: dict, profile: dict) -> dict:
     known = {name: value for name, value in factors.items() if value is not None}
     overall_score = round(100 * sum(value * WEIGHTS[name] for name, value in known.items()) / sum(WEIGHTS[name] for name in known))
 
+    if not required_skills:  # without them the rest says little about you and the job
+        overall_score = None
+
     def percent(name: str) -> float | None:
         return None if factors[name] is None else round(factors[name] * 100, 1)
 
     return {
         "overall_score": overall_score,
-        "verdict": _determine_verdict(overall_score),
+        "verdict": "" if overall_score is None else _determine_verdict(overall_score),
         "skill_match_pct": percent("skill_match"),
         "education_fit": percent("education_fit"),
         "experience_fit": percent("experience_fit"),
@@ -362,7 +365,7 @@ def score_job(job: dict, profile: dict) -> dict:
         "ai_assessment": percent("ai_holistic"),
         "honest_take": honest_take,
         "improvement_tips": tips,
-        "apply_priority": _determine_priority(overall_score, exp_fit),
+        "apply_priority": "" if overall_score is None else _determine_priority(overall_score, exp_fit),
         "skill_breakdown": {
             "matched": matched,
             "missing": missing,

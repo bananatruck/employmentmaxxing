@@ -56,3 +56,23 @@ def test_one_gemini_failure_stops_the_asking(monkeypatch):
     monkeypatch.setattr(jd_parser, "save_analysis", lambda *a: None)
     stats = jd_parser.run_analysis_pipeline()
     assert (len(asked), stats["regex_analyzed"]) == (1, 5)
+
+
+def skills(text):
+    return jd_parser.analyze_job_with_regex({"title": "Engineer", "description": text})["required_skills"]
+
+
+def test_short_language_names_are_not_everyday_words():
+    assert skills("Go the extra mile in our go-to-market team after our Series C, with R&D.") == []
+    assert {"Go", "C", "R"} <= set(skills("Languages: Python, Go, C, or R."))
+    assert "Go" in skills("Experience with Go or Rust")
+
+
+def test_no_skills_in_the_posting_means_no_score():
+    score = chance_scorer.score_job(job(required_skills=[]), PROFILE)
+    assert (score["overall_score"], score["verdict"]) == (None, "")
+
+
+def test_seasons_verbs_and_documents_are_not_skills():
+    assert skills("Spring 2027 term. Send your CV. You react fast, spark ideas, and ray tracing is a plus.") == []
+    assert {"React", "Spark"} <= {s.replace("Apache ", "") for s in skills("We use React and Spark.")}

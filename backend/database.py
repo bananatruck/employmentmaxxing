@@ -630,10 +630,12 @@ def get_analytics_stats() -> dict:
     """Get analytics."""
     conn = get_connection()
     total_jobs = conn.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE").fetchone()[0]
-    total_scored = conn.execute("SELECT COUNT(*) FROM chance_scores").fetchone()[0]
+    conn.execute("""CREATE TEMP VIEW open_scores AS
+        SELECT cs.overall_score FROM chance_scores cs JOIN jobs j ON j.id = cs.job_id WHERE j.is_active = TRUE""")
+    total_scored = conn.execute("SELECT COUNT(overall_score) FROM open_scores").fetchone()[0]
     total_apps = conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
 
-    avg_score_row = conn.execute("SELECT AVG(overall_score) FROM chance_scores").fetchone()
+    avg_score_row = conn.execute("SELECT AVG(overall_score) FROM open_scores").fetchone()
     avg_score = round(avg_score_row[0] or 0, 1)
 
     score_dist = conn.execute("""
@@ -645,7 +647,8 @@ def get_analytics_stats() -> dict:
                 ELSE 'reach'
             END as tier,
             COUNT(*) as count
-        FROM chance_scores
+        FROM open_scores
+        WHERE overall_score IS NOT NULL
         GROUP BY tier
     """).fetchall()
 
@@ -667,7 +670,9 @@ def get_analytics_stats() -> dict:
         GROUP BY status
     """).fetchall()
 
-    skill_rows = conn.execute("SELECT required_skills FROM job_analysis").fetchall()
+    skill_rows = conn.execute(
+        "SELECT required_skills FROM job_analysis JOIN jobs ON jobs.id = job_id WHERE is_active = TRUE"
+    ).fetchall()
     skill_counts: dict[str, int] = {}
     for row in skill_rows:
         try:

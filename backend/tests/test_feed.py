@@ -91,3 +91,21 @@ def test_link_checks_move_on_to_links_not_seen_yet(monkeypatch):
     link_verifier.verify_database_links(limit=2)
     link_verifier.verify_database_links(limit=2)
     assert len(set(seen)) == 4
+
+
+def test_numbers_count_open_jobs_only():
+    import database
+
+    client = api
+    add(1)
+    add(2)
+    client.post("/api/profile", json={"skills": ["Python"]})
+    jd_parser.run_analysis_pipeline()
+    client.post("/api/profile", json={"skills": ["Python"]})
+    conn = database.get_connection()
+    conn.execute("UPDATE jobs SET is_active = FALSE WHERE title LIKE '%1'")
+    conn.commit()
+    conn.close()
+    numbers = client.get("/api/analytics").json()
+    assert (numbers["total_jobs"], numbers["total_scored"], sum(numbers["score_distribution"].values())) == (1, 1, 1)
+    assert numbers["top_skills"] == [["Python", 1]]
