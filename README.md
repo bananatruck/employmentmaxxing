@@ -4,6 +4,8 @@ A job board that runs on your own computer, for CS students looking for US inter
 
 It reads 151 company job boards, six student-run lists on GitHub and the newest "Who is hiring?" thread on Hacker News. It drops what a student cannot use, and shows the rest in one feed with dates, filters, a match score and a board for your applications.
 
+Website, with a searchable snapshot of the company board jobs: https://bananatruck.github.io/employmentmaxxing/
+
 ![The job feed, sorted by match](docs/feed.png)
 
 ## What it does
