@@ -30,6 +30,10 @@ ELSEWHERE = [
     "warsaw", "krakow", "czech", "prague", "hungary", "budapest", "romania", "bucharest", "serbia", "belgrade", "greece",
     "athens", "ukraine", "estonia", "lithuania", "latvia", "bulgaria", "sofia", "croatia", "luxembourg", "turkey",
     "istanbul", "israel", "tel aviv", "uae", "dubai", "abu dhabi", "united arab emirates", "saudi arabia", "riyadh",
+    "qatar", "doha", "kuwait", "bahrain", "jordan", "morocco", "ghana", "kazakhstan", "armenia", "georgia, ge",
+    "tbilisi", "cyprus", "malta", "iceland", "slovakia", "slovenia", "lyon", "toulouse", "grenoble", "leeds", "bristol",
+    "oxford, uk", "frankfurt", "cologne", "stuttgart", "rotterdam", "eindhoven", "antwerp", "gothenburg", "haifa",
+    "herzliya", "quebec", "québec", "guadalajara", "monterrey, mx", "medellin", "santiago", "lima", "ho chi minh",
     "egypt", "cairo", "nigeria", "lagos", "kenya", "nairobi", "south africa", "cape town", "india", "bengaluru",
     "bangalore", "hyderabad", "mumbai", "delhi", "gurgaon", "gurugram", "noida", "pune", "chennai", "pakistan",
     "bangladesh", "sri lanka", "china", "beijing", "shanghai", "shenzhen", "hong kong", "taiwan", "taipei", "japan",
@@ -56,14 +60,18 @@ _COUNTRY_CODE = re.compile(
 )
 
 
+def names_us_place(text: str) -> bool:
+    places = re.split(r"[;|]|\s+or\s+", text)
+    return any((_US.search(p) or _CODE.search(p)) and not _COUNTRY_CODE.search(p) for p in places)
+
+
 def is_us_location(location: str = "", title: str = "") -> bool:
     """
     Kept when any listed place is in the US, or when the text names no place.
     "Dublin, OH" is Ohio, "Dublin" is Ireland, "New York; London" is kept.
     """
     for text in (location or "", title or ""):
-        places = re.split(r"[;|]|\s+or\s+", text)
-        if any((_US.search(p) or _CODE.search(p)) and not _COUNTRY_CODE.search(p) for p in places):
+        if names_us_place(text):
             return True
         if _ELSEWHERE.search(text):
             return False

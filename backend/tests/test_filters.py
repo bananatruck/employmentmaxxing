@@ -3,8 +3,8 @@
 import pytest
 
 from analysis.classify import detect_experience_level
-from clean_html import is_senior_role
-from database import is_us_location
+from utils.intake import is_senior_role
+from utils.us_location import is_us_location
 from utils.exclusion_filter import is_defense_contractor, requires_citizenship_or_clearance
 
 
@@ -18,7 +18,7 @@ def test_us_places_are_kept(place):
 
 @pytest.mark.parametrize("place", [
     "London", "London, UK", "Bengaluru, India", "Toronto, ON, Canada", "Dublin", "Warsaw, Poland",
-    "Seoul, South Korea", "Mexico City", "Remote - EMEA", "Vancouver, BC",
+    "Seoul, South Korea", "Mexico City", "Remote - EMEA", "Doha, Qatar", "Lyon", "Vancouver, BC",
     "Bengaluru, IN", "Berlin, DE", "Toronto, ON, CA", "Tel Aviv, IL",
 ])
 def test_other_countries_are_not(place):
@@ -45,6 +45,10 @@ def test_levels_come_from_the_title():
 def test_senior_titles():
     assert is_senior_role("Senior Software Engineer")
     assert is_senior_role("Staff ML Engineer")
+    assert is_senior_role("Backend Engineer III, User Safety")
+    assert is_senior_role("Software Engineer 4")
+    assert not is_senior_role("Software Engineer 1")
+    assert not is_senior_role("Software Engineer II")
     assert is_senior_role("Senior Internal Tools Engineer")
     assert not is_senior_role("Leadership Development Intern")
     assert not is_senior_role("Lead Generation Intern")

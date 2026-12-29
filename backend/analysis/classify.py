@@ -14,11 +14,11 @@ _TYPES = [
         "natural language processing", "computer vision", "ml", "neural networks?", "llms?", "genai",
         "generative ai", "reinforcement learning", "mlops", "applied scientist", "research scientist",
     ])),
-    ("Data Science", _any(["data science", "data scientist", "data engineer(?:ing)?", "data analyst", "analytics engineer"])),
+    ("Data Science", _any(["data science", "data scientist", "data engineer(?:ing)?", "data analysts?", "analytics engineer", "data analytics", "business intelligence"])),
     ("SWE", _any([
         "software", "swe", "sde", "full[ -]?stack", "back[ -]?end", "front[ -]?end", "devops", "developer",
-        "(?:cloud|platform|systems|infrastructure|security|firmware|mobile|web|ios|android|embedded) engineer(?:ing)?",
-        "site reliability", "sre", "programmer", "forward deployed engineer",
+        "(?:cloud|platform|systems|infrastructure|security|firmware|mobile|web|ios|android|embedded|network) engineer(?:s|ing)?",
+        "cyber ?security", "applications? development", "computer science", "site reliability", "sre", "programmer", "forward deployed engineer",
     ])),
 ]
 

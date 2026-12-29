@@ -13,7 +13,6 @@ from scrapers.deduplicator import deduplicate_jobs
 from scrapers.github_scraper import run_github_scrape
 from scrapers.hn_scraper import run_hn_scrape
 from scrapers.link_verifier import verify_database_links
-from scrapers.quantum_scraper import run_quantum_scrape
 
 _scheduler: BackgroundScheduler | None = None
 
@@ -23,7 +22,6 @@ def run_full_pipeline() -> None:
     boards = run_ats_scan_sync()
     print(f"🏢 {boards.get('boards_success', 0)} company boards read, {boards.get('boards_failed', 0)} failed")
     run_github_scrape()
-    run_quantum_scrape()
     run_hn_scrape()
     if settings.jobspy_enabled:
         from scrapers.jobspy_scraper import run_jobspy_scrape
@@ -32,8 +30,8 @@ def run_full_pipeline() -> None:
     sanitize_all_jobs()
     verify_database_links()
     deduplicate_jobs()
-    run_analysis_pipeline(limit=2000)
-    run_scoring_pipeline(limit=2000)
+    run_analysis_pipeline()
+    run_scoring_pipeline()
     print(f"✨ Update finished {datetime.now():%Y-%m-%d %H:%M}\n")
 
 

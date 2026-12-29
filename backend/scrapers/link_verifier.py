@@ -6,6 +6,8 @@ closed by the board scan. This covers links found on GitHub lists and Hacker New
 Only a clear answer closes a job. A timeout or a refusal says nothing about it.
 """
 
+from datetime import datetime
+
 import httpx
 
 from database import get_connection
@@ -38,13 +40,16 @@ def is_closed(url: str, http: httpx.Client = client) -> bool | None:
     return any(phrase in text for phrase in CLOSED_PHRASES)
 
 
-def verify_database_links(limit: int = 100) -> dict:
+def verify_database_links(limit: int = 200) -> dict:
+    """Checks the links that have waited longest, so that each update moves on to others."""
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, apply_url FROM jobs WHERE is_active = TRUE AND ats_provider IS NULL ORDER BY date_scraped LIMIT ?",
+        "SELECT id, apply_url FROM jobs WHERE is_active = TRUE AND ats_provider IS NULL ORDER BY link_checked_at NULLS FIRST, date_scraped LIMIT ?",
         (limit,),
     ).fetchall()
     answers = {row["id"]: is_closed(row["apply_url"]) for row in rows}
+    now = datetime.now().isoformat()
+    conn.executemany("UPDATE jobs SET link_checked_at = ? WHERE id = ?", [(now, job_id) for job_id in answers])
     closed = [job_id for job_id, answer in answers.items() if answer]
     conn.executemany("UPDATE jobs SET is_active = FALSE WHERE id = ?", [(job_id,) for job_id in closed])
     conn.commit()

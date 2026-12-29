@@ -8,7 +8,7 @@ import re
 from datetime import datetime, timedelta
 
 
-def normalize_posted_date(date_str: str | None, default_date: str = None) -> str:
+def normalize_posted_date(date_str: str | None, default_date: str | None = None) -> str:
     """
     Convert relative or raw date string into YYYY-MM-DD ISO format.
     Examples:
@@ -20,7 +20,7 @@ def normalize_posted_date(date_str: str | None, default_date: str = None) -> str
     """
     now = datetime.now()
 
-    if not default_date:
+    if default_date is None:
         default_date = now.strftime("%Y-%m-%d")
 
     if not date_str:

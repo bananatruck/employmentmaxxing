@@ -116,7 +116,11 @@ def test_applications_crud():
 def test_cleaning_never_drops_a_job_you_are_tracking():
     from clean_html import sanitize_all_jobs
 
-    job_id = add_job(title="Senior Software Engineer", experience_level="full_time")
+    job_id = add_job()
+    conn = database.get_connection()
+    conn.execute("UPDATE jobs SET title = 'Senior Software Engineer', experience_level = 'full_time'")
+    conn.commit()
+    conn.close()
     client.post("/api/applications", json={"job_id": job_id})
     sanitize_all_jobs()
     assert client.get("/api/applications").json()[0]["title"] == "Senior Software Engineer"

@@ -26,7 +26,8 @@ class Settings(BaseSettings):
 
     # ── Gemini AI ─────────────────────────────────────────────────────
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"  # Free-tier Flash model
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_jobs_per_run: int = 50  # the rest are read with plain rules
 
     # ── Scraping Schedule ─────────────────────────────────────────────
     scrape_interval_hours: int = 6
@@ -88,8 +89,8 @@ class Settings(BaseSettings):
             "speedyapply/2027-SWE-College-Jobs",
             "vanshb03/Summer2027-Internships",
             "SimplifyJobs/Summer2027-Internships",
-            "SimplifyJobs/Summer2026-Internships",
             "SimplifyJobs/New-Grad-Positions",
+            "vanshb03/New-Grad-2027",
         ]
     )
 
@@ -110,6 +111,9 @@ class Settings(BaseSettings):
     # ── What to leave out ─────────────────────────────────────────────
     exclude_defense: bool = True  # defence contractors, see utils/exclusion_filter.py
     exclude_citizenship_required: bool = True  # jobs that need US citizenship or a clearance
+
+    max_years_experience: int = 2  # full-time jobs that ask for more, or do not say, are left out
+    max_posting_age_days: int = 60  # older rows on GitHub lists are not read
 
     # ── LinkedIn, Indeed and others through JobSpy ────────────────────
     jobspy_enabled: bool = False  # see scrapers/jobspy_scraper.py before turning this on

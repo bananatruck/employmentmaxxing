@@ -11,7 +11,8 @@ from urllib.parse import urlparse
 
 # pyrefly: ignore [missing-import]
 import httpx
-from clean_html import strip_html, is_senior_role
+from clean_html import strip_html
+from utils.intake import is_senior_role
 from config import settings
 from scrapers.adapters.base import ATSJob, BaseATSAdapter, BoardError
 from analysis.classify import is_remote

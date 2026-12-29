@@ -1,46 +1,12 @@
-"""
-Employmentmaxxing — Thorough HTML & Senior Role Filter Sanitizer
-Strips raw HTML tags, unescapes entities, purges Senior/Lead/Manager roles, and verifies direct URLs.
-"""
+"""Turns stored HTML into plain text, and drops stored jobs that the filters would no longer let in."""
 
-import re
 import html
-# pyrefly: ignore [missing-import]
+import re
+
 from bs4 import BeautifulSoup
+
 import database
-from analysis.classify import detect_experience_level
-
-SENIOR = re.compile(
-    r"\b(?:senior|sr|lead|principal|director|manager|vp|vice president|head of|staff|architect|executive|chief|distinguished)\b",
-    re.IGNORECASE,
-)
-
-EXP_EXCLUSION_PATTERNS = [
-    r"\b(?:5|6|7|8|9|10|\d{2})\+?\s*(?:-\s*\d+\s*)?(?:years?|yrs?)\b",
-    r"\b5\s*\+\s*years\b",
-    r"\b5\s*to\s*10\s*years\b",
-    r"\b5-7\s*years\b",
-    r"\b5-10\s*years\b",
-    r"\bminimum\s*of\s*5\s*years\b",
-    r"\bat\s*least\s*5\s*years\b",
-]
-
-
-def requires_five_plus_years(title: str, description: str) -> bool:
-    """Check if job requires 5+ years of experience (unless intern/co-op/student)."""
-    if detect_experience_level(title) != "full_time":
-        return False
-
-    full_text = f"{title} {description}".lower()
-    for pattern in EXP_EXCLUSION_PATTERNS:
-        if re.search(pattern, full_text):
-            return True
-    return False
-
-
-def is_senior_role(title: str) -> bool:
-    """Senior, lead or manager, unless the title also says it is an internship or entry level."""
-    return bool(SENIOR.search(title or "")) and detect_experience_level(title) == "full_time"
+from utils.intake import skip_reason
 
 
 def strip_html(raw_text: str) -> str:
@@ -58,7 +24,7 @@ def sanitize_all_jobs():
     """Sanitize all jobs in SQLite database."""
     conn = database.get_connection()
     jobs = conn.execute(
-        """SELECT id, title, company, location, description, apply_url FROM jobs
+        """SELECT id, title, company, location, description, apply_url, experience_level, job_type FROM jobs
            WHERE id NOT IN (SELECT job_id FROM applications)"""
     ).fetchall()
 
@@ -78,21 +44,17 @@ def sanitize_all_jobs():
         location = strip_html(location_raw)
         description = strip_html(desc_raw)
 
-        # 1. Filter out Senior / Lead roles or 5+ Years Experience
-        if is_senior_role(title) or requires_five_plus_years(title, description):
+        if skip_reason({**dict(j), "title": title, "company": company, "location": location, "description": description}):
             conn.execute("DELETE FROM chance_scores WHERE job_id = ?", (job_id,))
             conn.execute("DELETE FROM job_analysis WHERE job_id = ?", (job_id,))
             conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
             deleted_invalid += 1
             continue
 
-        if company == "↳" or not company:
-            company = "Unknown company"
-
         match = re.search(r"https?://[^\s<>\"\']+", apply_url_raw or "")
         apply_url = match.group(0).rstrip('">\'') if match else ""
 
-        if not apply_url or not title:
+        if not (apply_url and title and company):
             conn.execute("DELETE FROM chance_scores WHERE job_id = ?", (job_id,))
             conn.execute("DELETE FROM job_analysis WHERE job_id = ?", (job_id,))
             conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
@@ -108,7 +70,7 @@ def sanitize_all_jobs():
 
     conn.commit()
     conn.close()
-    print(f"✅ Cleaned {updated} jobs. Purged {deleted_invalid} Senior/Lead/corrupted roles.")
+    print(f"✅ Cleaned {updated} jobs. Dropped {deleted_invalid} that the filters leave out.")
 
 
 if __name__ == "__main__":

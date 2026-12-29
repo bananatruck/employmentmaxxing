@@ -1,219 +1,84 @@
-"""
-Employmentmaxxing — Hacker News Who's Hiring Scraper
-Parses the monthly HN "Who is Hiring?" threads via the Algolia API (free, official).
-"""
+"""Reads the newest "Ask HN: Who is hiring?" thread through the public Algolia API for Hacker News."""
 
+import html
 import re
-import traceback
-from datetime import datetime
 
-from scrapers.http import client
-from database import insert_job, generate_job_id, log_scrape_start, log_scrape_end
+import httpx
+
 from analysis.classify import classify_job_type, detect_experience_level, is_remote
+from database import generate_job_id, insert_job, log_scrape_end, log_scrape_start
+from scrapers.http import client
+from utils.us_location import is_us_location, names_us_place
+
+SEARCH_URL = "https://hn.algolia.com/api/v1/search_by_date"
+ITEM_URL = "https://news.ycombinator.com/item?id="
 
 
-# HN Algolia search API
-HN_SEARCH_URL = "https://hn.algolia.com/api/v1/search"
-HN_ITEM_URL = "https://news.ycombinator.com/item?id="
-
-# Keywords that indicate the comment is relevant to us
-RELEVANT_KEYWORDS = [
-    "intern", "internship", "co-op", "junior", "new grad",
-    "entry level", "entry-level", "student",
-    "machine learning", "ml", "ai ", "artificial intelligence",
-    "deep learning", "nlp", "computer vision", "pytorch", "tensorflow",
-    "quantum", "qiskit", "cirq",
-    "software engineer", "swe", "full stack", "backend", "frontend",
-]
+def _search(**params) -> dict:
+    page = client.get(SEARCH_URL, params=params)
+    page.raise_for_status()
+    return page.json()
 
 
-def _find_latest_hiring_thread() -> dict | None:
-    """Find the most recent 'Who is hiring?' thread."""
-    try:
-        resp = client.get(HN_SEARCH_URL, params={
-            "query": "\"Ask HN: Who is hiring?\"",
-            "tags": "story",
-            "numericFilters": "created_at_i>0",
-            "hitsPerPage": 5,
-        })
+def find_latest_thread() -> dict | None:
+    """whoishiring posts three threads a month. This is the one where companies post jobs."""
+    for story in _search(tags="story,author_whoishiring", hitsPerPage=12).get("hits", []):
+        if "who is hiring" in story.get("title", "").lower():
+            return story
+    return None
 
-        if resp.status_code != 200:
-            return None
 
-        hits = resp.json().get("hits", [])
-        # Find the most recent one authored by "whoishiring"
-        for hit in hits:
-            if hit.get("author") == "whoishiring" or "who is hiring" in hit.get("title", "").lower():
-                return hit
-
-        # Fallback: just use the most recent hit
-        return hits[0] if hits else None
-
-    except Exception as e:
-        print(f"   ❌ Error finding HN thread: {e}")
+def parse_comment(comment: dict) -> dict | None:
+    """Posts open with a line such as "Acme | Backend Engineer | Austin, TX | Onsite"."""
+    lines = html.unescape(re.sub(r"<[^>]+>", " ", (comment.get("comment_text") or "").replace("<p>", "\n"))).strip()
+    parts = [re.sub(r"\s+", " ", part).strip() for part in lines.split("\n")[0].split("|")]
+    if len(parts) < 2:
         return None
-
-
-def _fetch_comments(story_id: int, page: int = 0) -> list[dict]:
-    """Fetch comments from a HN story via Algolia."""
-    try:
-        resp = client.get(HN_SEARCH_URL, params={
-            "tags": f"comment,story_{story_id}",
-            "hitsPerPage": 100,
-            "page": page,
-        })
-
-        if resp.status_code != 200:
-            return []
-
-        return resp.json().get("hits", [])
-
-    except Exception as e:
-        print(f"   ❌ Error fetching HN comments: {e}")
-        return []
-
-
-def _is_relevant_comment(text: str) -> bool:
-    """Check if a comment is relevant (contains our target keywords)."""
-    text_lower = text.lower()
-    return any(kw in text_lower for kw in RELEVANT_KEYWORDS)
-
-
-def _parse_hn_comment(comment: dict) -> dict | None:
-    """Parse a HN hiring comment into a job listing."""
-    text = comment.get("comment_text", "")
-    if not text:
+    company = re.sub(r"\(?\s*https?://\S+\s*\)?|\(\s*\)", "", parts[0]).strip()[:100]
+    if len(company) < 2:
         return None
-
-    # HN comments often start with "Company Name | Location | ..."
-    # or "Company Name (https://...) | ..."
-    lines = text.replace("<p>", "\n").split("\n")
-    first_line = re.sub(r"<[^>]+>", "", lines[0]).strip()
-
-    # Try to extract company name from first line
-    parts = re.split(r"\s*[|]\s*", first_line)
-    company = parts[0].strip() if parts else "Unknown"
-
-    # Remove markdown/html artifacts from company name
-    company = re.sub(r"\(https?://[^\)]+\)", "", company).strip()
-    company = re.sub(r"<[^>]+>", "", company).strip()
-    company = company[:100]  # Truncate if too long
-
-    if not company or len(company) < 2:
-        return None
-
-    # Extract location from parts
-    location = ""
-    for part in parts[1:]:
-        part_clean = part.strip().lower()
-        if any(kw in part_clean for kw in ["remote", "onsite", "hybrid", "sf", "nyc", "seattle", "austin", "boston"]):
-            location = part.strip()
-            break
-
-    # Extract URLs from comment
-    urls = re.findall(r'href="(https?://[^"]+)"', text)
-    if not urls:
-        urls = re.findall(r"(https?://\S+)", text)
-    apply_url = urls[0] if urls else f"{HN_ITEM_URL}{comment.get('objectID', '')}"
-
-    # Build title from context
-    title_parts = []
-    for part in parts[1:]:
-        part_clean = re.sub(r"<[^>]+>", "", part).strip()
-        if part_clean and part_clean != location:
-            title_parts.append(part_clean)
-    title = " | ".join(title_parts[:3]) if title_parts else f"Open Position at {company}"
-    title = title[:200]
-
-    # Clean description
-    description = re.sub(r"<[^>]+>", " ", text)
-    description = re.sub(r"\s+", " ", description).strip()
-
+    location = next((part for part in parts[1:] if names_us_place(part)), "")
+    if not location:  # another country, or remote
+        location = next((part for part in parts[1:] if "remote" in part.lower() or not is_us_location(part)), "")
+    title = " | ".join([part for part in parts[1:] if part and part != location][:3])[:200] or "See the post"
+    description = re.sub(r"\s+", " ", lines)
+    level = detect_experience_level(title)
     return {
         "id": generate_job_id(company, title, "hn"),
         "title": title,
         "company": company,
-        "location": location or "See listing",
-        "is_remote": is_remote(title, location, description),
+        "location": location,
+        "is_remote": is_remote(" ".join(parts), location),
         "description": description[:5000],
-        "apply_url": apply_url,
-        "salary_min": None,
-        "salary_max": None,
+        "apply_url": f"{ITEM_URL}{comment.get('objectID', '')}",
         "date_posted": comment.get("created_at", ""),
         "source": "hackernews",
-        "experience_level": detect_experience_level(title, description),
-        "job_type": classify_job_type(title, description),
-        "raw_data": {
-            "hn_id": comment.get("objectID"),
-            "author": comment.get("author"),
-        },
+        "experience_level": level if level != "full_time" else detect_experience_level(description),
+        "job_type": classify_job_type(title) if classify_job_type(title) != "Other" else classify_job_type(description),
+        "raw_data": {"hn_id": comment.get("objectID")},
     }
 
 
 def run_hn_scrape() -> dict:
-    """
-    Scrape the latest HN 'Who is Hiring?' thread.
-    Returns stats dict.
-    """
     log_id = log_scrape_start("hackernews")
     stats = {"jobs_found": 0, "jobs_new": 0, "jobs_duplicate": 0, "errors": []}
-
     try:
-        print("📰 Finding latest HN 'Who is Hiring?' thread...")
-        thread = _find_latest_hiring_thread()
-
+        thread = find_latest_thread()
         if not thread:
-            error_msg = "Could not find HN hiring thread"
-            print(f"   ❌ {error_msg}")
-            stats["errors"].append(error_msg)
-            log_scrape_end(log_id, 0, 0, 0, stats["errors"])
-            return stats
-
-        story_id = thread.get("objectID")
-        print(f"   📋 Found thread: {thread.get('title', 'Unknown')} (ID: {story_id})")
-
-        # Fetch multiple pages of comments
-        all_comments = []
-        for page in range(3):  # First 300 comments
-            comments = _fetch_comments(int(story_id), page)
-            if not comments:
-                break
-            all_comments.extend(comments)
-
-        print(f"   📋 Fetched {len(all_comments)} comments")
-
-        # Filter and parse relevant comments
-        for comment in all_comments:
-            text = comment.get("comment_text", "")
-            if not text or not _is_relevant_comment(text):
-                continue
-
-            # Skip replies (top-level comments are job postings)
-            if comment.get("parent_id") and str(comment.get("parent_id")) != str(story_id):
-                continue
-
-            job = _parse_hn_comment(comment)
-            if job:
-                is_new = insert_job(job)
-                stats["jobs_found"] += 1
-                if is_new:
-                    stats["jobs_new"] += 1
-                else:
-                    stats["jobs_duplicate"] += 1
-
-    except Exception as e:
-        error_msg = f"Error in HN scrape: {str(e)}"
-        print(f"   ❌ {error_msg}")
-        stats["errors"].append(error_msg)
-        traceback.print_exc()
-
+            raise LookupError("no hiring thread found")
+        posts, page, pages = [], 0, 1
+        while page < pages:
+            found = _search(tags=f"comment,story_{thread['objectID']}", hitsPerPage=100, page=page)
+            posts += [c for c in found.get("hits", []) if str(c.get("parent_id")) == str(thread["objectID"])]
+            pages = min(found.get("nbPages", 1), 10)
+            page += 1
+        jobs = [job for job in map(parse_comment, posts) if job]
+        stats["jobs_found"] = len(jobs)
+        stats["jobs_new"] = sum(insert_job(job) for job in jobs)
+        stats["jobs_duplicate"] = len(jobs) - stats["jobs_new"]
+        print(f"📰 {thread['title']}: {len(posts)} posts, {stats['jobs_new']} new to you")
+    except (httpx.HTTPError, LookupError) as error:
+        stats["errors"].append(str(error))
+        print(f"❌ Hacker News: {error}")
     log_scrape_end(log_id, stats["jobs_found"], stats["jobs_new"], stats["jobs_duplicate"], stats["errors"])
-    print(f"✅ HN scrape complete: {stats['jobs_new']} new / {stats['jobs_duplicate']} dupes")
     return stats
-
-
-if __name__ == "__main__":
-    from database import init_db
-    init_db()
-    stats = run_hn_scrape()
-    print(stats)

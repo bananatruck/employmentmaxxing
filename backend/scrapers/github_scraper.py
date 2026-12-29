@@ -1,256 +1,155 @@
 """
-Employmentmaxxing — GitHub Repo Scraper
-Scrapes community-maintained GitHub repos for internship listings.
-Fixed URL extraction: extracts clean href URLs from raw HTML <a> tags and markdown links.
+Reads internship and new grad lists that students keep on GitHub.
+
+Two of the maintainers publish their list as a data file, .github/scripts/listings.json.
+The others only have a table in the README.
 """
 
 import re
+import time
+from datetime import date, datetime, timedelta
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
 import httpx
-import traceback
-from datetime import datetime
 
+from analysis.classify import classify_job_type, detect_experience_level, is_remote
 from config import settings
+from database import close_unlisted, generate_job_id, insert_job, log_scrape_end, log_scrape_start
 from scrapers.http import client
-from database import insert_job, generate_job_id, log_scrape_start, log_scrape_end
-
 
 RAW_BASE = "https://raw.githubusercontent.com"
+DATA_WORDS = re.compile(r"data|analy|statist|insight", re.IGNORECASE)
+AI_WORDS = re.compile(r"research|robot|algorithm|scien|autonom|model", re.IGNORECASE)
+TRACKING = ("utm_", "ref", "gh_src", "source", "subscriber")
 
 
-def _clean_url(raw_text: str) -> str:
-    """Extract a clean http/https URL from raw text, HTML tags, or markdown links, removing tracking params."""
-    if not raw_text:
-        return ""
-
-    candidate = ""
-    # Match href="URL" from HTML anchor tags
-    href_match = re.search(r'href=["\'](https?://[^"\']+)["\']', raw_text, re.IGNORECASE)
-    if href_match:
-        candidate = href_match.group(1).strip()
-    else:
-        # Match markdown link [Text](URL)
-        md_match = re.search(r'\[.*?\]\((https?://[^\)]+)\)', raw_text)
-        if md_match:
-            candidate = md_match.group(1).strip()
-        else:
-            # Match standalone http/https URL
-            raw_url_match = re.search(r'(https?://[^\s<>"]+)', raw_text)
-            if raw_url_match:
-                candidate = raw_url_match.group(1).strip()
-
-    if not candidate:
-        return ""
-
-    # Strip tracking query parameters
-    try:
-        from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
-        parsed = urlparse(candidate)
-        if parsed.query:
-            qs = parse_qs(parsed.query)
-            # Filter out tracking keys
-            clean_qs = {k: v for k, v in qs.items() if not k.lower().startswith(('utm_', 'ref', 'gh_src', 'source', 'subscriber'))}
-            new_query = urlencode(clean_qs, doseq=True)
-            candidate = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query, parsed.fragment))
-    except Exception:
-        pass
-
-    return candidate
-
-
-def _is_generic_domain(url: str) -> bool:
-    """Check if a URL is a generic root domain/homepage rather than a specific job posting."""
-    if not url:
-        return True
-    from urllib.parse import urlparse
-    parsed = urlparse(url)
-    path = parsed.path.strip('/')
-    if not path and not parsed.query:
-        return True
-    if path.lower() in ['careers', 'jobs', 'en-us', 'about', 'join-us', 'careers/'] and not parsed.query:
-        return True
-    return False
-
-
-def _strip_html_and_markdown(text: str) -> str:
-    """Strip HTML tags and markdown formatting to get clean text."""
-    if not text:
-        return ""
-    # Strip HTML tags
-    text = re.sub(r'<[^>]+>', ' ', text)
-    # Strip markdown links: [Text](URL) -> Text
-    text = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', text)
-    # Clean whitespace
-    return re.sub(r'\s+', ' ', text).strip()
-
-
-def _fetch_readme(repo: str) -> str | None:
-    """Fetch the README.md content from a GitHub repo."""
-    urls = [
-        f"{RAW_BASE}/{repo}/main/README.md",
-        f"{RAW_BASE}/{repo}/master/README.md",
-    ]
-    for url in urls:
-        try:
-            resp = client.get(url)
-            if resp.status_code == 200:
-                return resp.text
-        except httpx.HTTPError:
-            continue
+def _get(repo: str, path: str) -> httpx.Response | None:
+    for branch in ("dev", "main", "master"):
+        page = client.get(f"{RAW_BASE}/{repo}/{branch}/{path}")
+        if page.status_code == 200:
+            return page
     return None
 
 
-def _parse_markdown_table(content: str, repo_name: str) -> list[dict]:
-    """Parse markdown tables from community tracking repos."""
-    jobs = []
-    lines = content.split("\n")
-
-    in_table = False
-    headers: list[str] = []
-
-    for line in lines:
-        line = line.strip()
-
-        if "|" in line and not in_table:
-            cells = [c.strip() for c in line.split("|") if c.strip()]
-            lower_cells = [c.lower() for c in cells]
-            if any(kw in " ".join(lower_cells) for kw in ["company", "role", "position", "name"]):
-                headers = lower_cells
-                in_table = True
-                continue
-
-        if in_table and re.match(r"^\|[\s\-:|]+\|$", line):
-            continue
-
-        if in_table and "|" in line:
-            cells = [c.strip() for c in line.split("|") if c.strip()]
-            if len(cells) < 2:
-                in_table = False
-                continue
-
-            job = _extract_job_from_row(cells, headers, repo_name)
-            if job and job.get("apply_url"):
-                jobs.append(job)
-
-        elif in_table and "|" not in line:
-            in_table = False
-            headers = []
-
-    return jobs
+def _text(cell: str) -> str:
+    """A table cell without its HTML and markdown."""
+    cell = re.sub(r"<br\s*/?>", "; ", cell)
+    cell = re.sub(r"<[^>]+>", " ", cell)
+    cell = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cell).replace("**", "")
+    return re.sub(r"\s+", " ", cell).strip()
 
 
-def _extract_job_from_row(cells: list[str], headers: list[str], repo_name: str) -> dict | None:
-    """Extract job data from a table row."""
-    data = {}
-    for idx, header in enumerate(headers):
-        if idx < len(cells):
-            data[header] = cells[idx]
+def _link(cell: str) -> str:
+    found = re.search(r'href=["\'](https?://[^"\']+)|\]\((https?://[^)]+)\)|(https?://[^\s<>"]+)', cell)
+    return _without_tracking(next(filter(None, found.groups()))) if found else ""
 
-    company_raw = ""
-    title_raw = ""
-    location_raw = ""
-    apply_url = ""
 
-    for key, value in data.items():
-        key_lower = key.lower()
-        if any(kw in key_lower for kw in ["company", "name", "org"]):
-            company_raw = value
-        elif any(kw in key_lower for kw in ["role", "position", "title"]):
-            title_raw = value
-        elif any(kw in key_lower for kw in ["location", "loc"]):
-            location_raw = value
-        elif any(kw in key_lower for kw in ["link", "apply", "url"]):
-            clean_link = _clean_url(value)
-            if clean_link:
-                apply_url = clean_link
+def _without_tracking(url: str) -> str:
+    parts = urlsplit(url)
+    kept = [(key, value) for key, value in parse_qsl(parts.query) if not key.lower().startswith(TRACKING)]
+    return parts._replace(query=urlencode(kept)).geturl()
 
-    # Fallback to title link if apply_url is empty but title has a link
-    if not apply_url and title_raw:
-        cand_url = _clean_url(title_raw)
-        if cand_url and not _is_generic_domain(cand_url):
-            apply_url = cand_url
 
-    # Clean text values
-    company = _strip_html_and_markdown(company_raw)
-    title = _strip_html_and_markdown(title_raw)
-    location = _strip_html_and_markdown(location_raw)
+def _kind(title: str, category: str) -> str:
+    """The title decides. The list's own category fills in only where the title fits it."""
+    kind = classify_job_type(title)
+    if kind == "Other" and category.startswith("Software"):
+        return "SWE"
+    if kind == "Other" and category == "AI/ML/Data":
+        return "Data Science" if DATA_WORDS.search(title) else "AI/ML" if AI_WORDS.search(title) else "Other"
+    return kind
 
-    if not company or not apply_url:
-        return None
 
-    # Skip closed postings
-    full_text = " ".join(str(v) for v in data.values()).lower()
-    if any(kw in full_text for kw in ["🔒", "closed", "no longer", "expired"]):
-        return None
-
-    if not title:
-        title = "Technical Intern / Co-op"
-
-    # Auto-register ATS boards discovered in GitHub links
-    try:
-        from scrapers.registry import discover_board_from_url
-        discover_board_from_url(apply_url, company_name=company, source="github_community")
-    except Exception:
-        pass
-
-    from analysis.classify import classify_job_type, detect_experience_level, is_remote
-
+def _job(repo: str, company: str, title: str, location: str, url: str, posted: str, category: str = "") -> dict:
+    level = detect_experience_level(title)
+    if level == "full_time":  # the list says what the title does not
+        level = "new_grad" if "new-grad" in repo.lower() else "intern" if "intern" in repo.lower() else level
     return {
         "id": generate_job_id(company, title, location),
         "title": title,
         "company": company,
-        "location": location if location else "Various Locations",
+        "location": location or "United States",
         "is_remote": is_remote(title, location),
-        "description": f"Listed position at {company}. Role: {title}. See direct application link.",
-        "apply_url": apply_url,  # GUARANTEED CLEAN URL
-        "salary_min": None,
-        "salary_max": None,
-        "date_posted": "",
+        "description": "",
+        "apply_url": url,
+        "date_posted": posted,
         "source": "github_community",
-        "experience_level": detect_experience_level(title, full_text),
-        "job_type": classify_job_type(title, full_text),
-        "raw_data": {"repo": repo_name, "row_data": data},
+        "experience_level": level,
+        "job_type": _kind(title, category),
+        "raw_data": {"repo": repo},
     }
 
 
+def _from_data(repo: str, rows: list[dict]) -> list[dict]:
+    oldest = time.time() - settings.max_posting_age_days * 86400
+    return [
+        _job(
+            repo, row["company_name"].strip(), row["title"].strip(), "; ".join(row.get("locations") or []),
+            _without_tracking(row["url"]), datetime.fromtimestamp(row["date_posted"]).date().isoformat(),
+            row.get("category") or "",
+        )
+        for row in rows
+        if row.get("active") and row.get("is_visible", True) and row.get("url") and row["date_posted"] >= oldest
+    ]
+
+
+def _from_table(repo: str, readme: str) -> list[dict]:
+    jobs: list[dict] = []
+    columns: list[str] = []
+    for line in readme.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            columns = []
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if not columns:
+            columns = [cell.lower() for cell in cells]
+            continue
+        if set(line) <= set("|-: "):
+            continue
+        row = dict(zip(columns, cells))
+        title = _text(row.get("position") or row.get("role") or "")
+        url = _link(row.get("posting") or row.get("application/link") or row.get("link") or "")
+        company = _text(row.get("company", ""))
+        age = re.fullmatch(r"(\d+)d", row.get("age", ""))
+        if company == "↳" and jobs:
+            company = jobs[-1]["company"]
+        if not (company and title and url) or (age and int(age[1]) > settings.max_posting_age_days):
+            continue
+        posted = (date.today() - timedelta(days=int(age[1]))).isoformat() if age else ""
+        jobs.append(_job(repo, company, title, _text(row.get("location", "")), url, posted))
+    return jobs
+
+
+def read_list(repo: str) -> list[dict]:
+    """Open, recent jobs on one list."""
+    data = _get(repo, ".github/scripts/listings.json")
+    if data:
+        return _from_data(repo, data.json())
+    readme = _get(repo, "README.md")
+    if not readme:
+        raise LookupError(f"{repo} has no list")
+    return _from_table(repo, readme.text)
+
+
 def run_github_scrape() -> dict:
-    """Scrape configured GitHub repos for internship listings."""
     log_id = log_scrape_start("github_community")
     stats = {"jobs_found": 0, "jobs_new": 0, "jobs_duplicate": 0, "errors": []}
-
+    listed: set[str] = set()
     for repo in settings.github_repos:
         try:
-            print(f"🐙 Scraping GitHub repo: {repo}")
-            content = _fetch_readme(repo)
-
-            if not content:
-                error_msg = f"Failed to fetch README from {repo}"
-                print(f"   ❌ {error_msg}")
-                stats["errors"].append(error_msg)
-                continue
-
-            jobs = _parse_markdown_table(content, repo)
-            print(f"   📋 Parsed {len(jobs)} jobs with verified apply URLs from {repo}")
-
-            for job in jobs:
-                is_new = insert_job(job)
-                stats["jobs_found"] += 1
-                if is_new:
-                    stats["jobs_new"] += 1
-                else:
-                    stats["jobs_duplicate"] += 1
-
-        except Exception as e:
-            error_msg = f"Error scraping {repo}: {str(e)}"
-            print(f"   ❌ {error_msg}")
-            stats["errors"].append(error_msg)
-            traceback.print_exc()
-
+            jobs = read_list(repo)
+        except (httpx.HTTPError, LookupError, ValueError, KeyError) as error:
+            stats["errors"].append(f"{repo}: {error}")
+            print(f"❌ {repo}: {error}")
+            continue
+        listed |= {job["id"] for job in jobs}
+        new = sum(insert_job(job) for job in jobs)
+        stats["jobs_found"] += len(jobs)
+        stats["jobs_new"] += new
+        stats["jobs_duplicate"] += len(jobs) - new
+        print(f"🐙 {repo}: {len(jobs)} open jobs, {new} new to you")
+    if not stats["errors"]:
+        close_unlisted("github_community", listed)
     log_scrape_end(log_id, stats["jobs_found"], stats["jobs_new"], stats["jobs_duplicate"], stats["errors"])
-    print(f"✅ GitHub scrape complete: {stats['jobs_new']} new / {stats['jobs_duplicate']} dupes")
     return stats
-
-
-if __name__ == "__main__":
-    from database import init_db
-    init_db()
-    run_github_scrape()
