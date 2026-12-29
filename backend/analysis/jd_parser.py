@@ -1,13 +1,7 @@
-"""
-Employmentmaxxing — JD Parser
-Uses Gemini Flash to extract structured data from raw job descriptions.
-Falls back to regex-based extraction when AI is unavailable.
-"""
+"""Finds the skills, degree and years a posting asks for, with Gemini when there is a key and plain rules when not."""
 
 import json
 import re
-import traceback
-from datetime import datetime
 
 from google import genai
 from google.genai import types
@@ -57,14 +51,11 @@ Respond ONLY with valid JSON in this exact format (no markdown, no explanation):
 """
 
 
-_gemini_quota_exhausted = False
-
 def analyze_job_with_ai(job: dict) -> dict | None:
-    """Analyze a job description using Gemini AI. Falls back to regex if unavailable or quota hit."""
-    global _gemini_quota_exhausted
+    """Read a posting with Gemini. None when there is no key, too little text or no usable answer."""
     client = _get_client()
-    if not client or _gemini_quota_exhausted:
-        return analyze_job_with_regex(job)
+    if not client:
+        return None
 
     description = job.get("description", "")
     if not description or len(description) < 50:
@@ -81,38 +72,17 @@ def analyze_job_with_ai(job: dict) -> dict | None:
         description=description,
     )
 
-    try:
-        response = client.models.generate_content(
-            model=settings.gemini_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                temperature=0.1,  # Low temperature for structured extraction
-                max_output_tokens=1024,
-            ),
-        )
-
-        if not response or not response.text:
-            return None
-
-        # Parse JSON from response
-        text = response.text.strip()
-        # Remove markdown code fences if present
-        text = re.sub(r"^```json\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-
-        analysis = json.loads(text)
-
-        # Normalize skills
-        analysis["required_skills"] = normalize_skills(analysis.get("required_skills", []))
-        analysis["preferred_skills"] = normalize_skills(analysis.get("preferred_skills", []))
-        analysis["tech_stack"] = normalize_skills(analysis.get("tech_stack", []))
-
-        return analysis
-
-    except Exception as e:
-        _gemini_quota_exhausted = True
-        print(f"   ⚠️ AI parse error/quota for {job.get('company', '?')}: {e} — falling back to fast regex parser for remaining jobs")
-        return analyze_job_with_regex(job)
+    response = client.models.generate_content(
+        model=settings.gemini_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(temperature=0.1, response_mime_type="application/json"),
+    )
+    if not response.text:
+        return None
+    analysis = json.loads(response.text)
+    for field in ("required_skills", "preferred_skills", "tech_stack"):
+        analysis[field] = normalize_skills(analysis.get(field, []))
+    return analysis
 
 
 def analyze_job_with_regex(job: dict) -> dict:
@@ -191,43 +161,23 @@ def analyze_job_with_regex(job: dict) -> dict:
     }
 
 
-def run_analysis_pipeline(limit: int = 50) -> dict:
-    """
-    Analyze all unanalyzed jobs.
-    Uses Gemini when available, falls back to regex.
-    Returns stats.
-    """
-    jobs = get_unanalyzed_jobs(limit=limit)
-    stats = {"total": len(jobs), "ai_analyzed": 0, "regex_analyzed": 0, "errors": 0}
-
-    if not jobs:
-        print("✅ No unanalyzed jobs found")
-        return stats
-
-    print(f"🧠 Analyzing {len(jobs)} jobs...")
-
-    for job in jobs:
-        try:
-            # Try AI analysis first
-            analysis = analyze_job_with_ai(job)
-
-            if analysis:
-                stats["ai_analyzed"] += 1
-                print(f"   🤖 AI analyzed: {job['company']} - {job['title']}")
-            else:
-                # Fallback to regex
-                analysis = analyze_job_with_regex(job)
-                stats["regex_analyzed"] += 1
-                print(f"   📝 Regex analyzed: {job['company']} - {job['title']}")
-
-            save_analysis(job["id"], analysis)
-
-        except Exception as e:
-            stats["errors"] += 1
-            print(f"   ❌ Error analyzing {job.get('company', '?')}: {e}")
-            traceback.print_exc()
-
-    print(f"✅ Analysis complete: {stats['ai_analyzed']} AI + {stats['regex_analyzed']} regex / {stats['errors']} errors")
+def run_analysis_pipeline(limit: int = -1) -> dict:
+    """Read every new posting: the first few with Gemini when there is a key, the rest with plain rules."""
+    stats = {"total": 0, "ai_analyzed": 0, "regex_analyzed": 0}
+    asks_left = settings.gemini_jobs_per_run if settings.gemini_api_key else 0
+    for job in get_unanalyzed_jobs(limit=limit):
+        analysis = None
+        if asks_left > 0:
+            asks_left -= 1
+            try:
+                analysis = analyze_job_with_ai(job)
+            except Exception as error:  # a spent quota, a wrong key or no network: plain rules do the rest
+                asks_left = 0
+                print(f"⚠️ Gemini stopped answering, using plain rules for the rest: {error}")
+        stats["ai_analyzed" if analysis else "regex_analyzed"] += 1
+        save_analysis(job["id"], analysis or analyze_job_with_regex(job))
+        stats["total"] += 1
+    print(f"📖 Read {stats['total']} new postings: {stats['ai_analyzed']} with Gemini, {stats['regex_analyzed']} with plain rules")
     return stats
 
 

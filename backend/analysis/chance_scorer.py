@@ -1,9 +1,8 @@
 """
-Employmentmaxxing — Chance Scorer
-Weighted scoring engine that gives an honest, explainable assessment
-of your chances at landing each position.
+Compares a posting with your profile and gives a score out of 100.
 
-No flattery. No false hope. Just honest analysis.
+It is an estimate from up to seven weighted factors, not a chance of being hired.
+A factor that is not known for a job is left out, and the others share its weight.
 """
 
 import json
@@ -43,7 +42,7 @@ PRESTIGE_TIERS = {
 
 # ── Initialize Gemini client ────────────────────────────────────────
 _client = None
-_gave_up = False  # after one failure, such as a spent quota, stop asking for the rest of this run
+_asks_left = 0  # how many more jobs Gemini may be asked about in this run
 
 
 def _get_client():
@@ -55,9 +54,6 @@ def _get_client():
 
 def _calculate_skill_match(user_skills: list[str], required_skills: list[str]) -> tuple[float, list[str], list[str]]:
     """Calculate skill match percentage. Returns (score, matched, missing)."""
-    if not required_skills:
-        return 0.7, [], []  # If no skills listed, give a neutral score
-
     user_set = {normalize_skill(s).lower() for s in user_skills}
     matched = []
     missing = []
@@ -166,13 +162,13 @@ def _calculate_competition(company: str, days_since_posted: int = 0) -> float:
 
 
 def _calculate_location_fit(user_locations: list[str], open_to_remote: bool,
-                             job_location: str, job_is_remote: bool) -> float:
-    """Score location compatibility."""
+                             job_location: str, job_is_remote: bool) -> float | None:
+    """Score location compatibility. None when you have not said where you want to work."""
     if job_is_remote and open_to_remote:
         return 1.0
 
     if not job_location or job_location.lower() in ["see listing", "various", ""]:
-        return 0.7  # Unknown
+        return None
 
     job_loc_lower = job_location.lower()
 
@@ -185,20 +181,19 @@ def _calculate_location_fit(user_locations: list[str], open_to_remote: bool,
                 return 1.0
 
     if not user_locations:
-        return 0.7  # No preferences set = neutral
+        return None
 
     return 0.4  # Mismatched location
 
 
-def _get_ai_assessment(job: dict, profile: dict, skill_analysis: dict) -> tuple[float, str, list[str]]:
-    """
-    Get Gemini's holistic assessment: honest take + improvement tips.
-    Returns (score_0_to_1, honest_take_text, improvement_tips_list).
-    """
-    global _gave_up
-    client = None if _gave_up else _get_client()
+def _get_ai_assessment(job: dict, profile: dict, skill_analysis: dict) -> tuple[float | None, str, list[str]]:
+    """Gemini's view as (0 to 1, a short text, tips). Without it, None and a text made from the matched skills."""
+    global _asks_left
+    plain = None, _plain_take(skill_analysis), _plain_tips(skill_analysis)
+    client = _get_client() if _asks_left > 0 else None
     if not client:
-        return 0.5, _generate_fallback_honest_take(skill_analysis), _generate_fallback_tips(skill_analysis)
+        return plain
+    _asks_left -= 1
 
     prompt = f"""You are an BRUTALLY HONEST career advisor for a CS student. No flattery.
     
@@ -229,73 +224,36 @@ Respond ONLY with JSON:
         response = client.models.generate_content(
             model=settings.gemini_model,
             contents=prompt,
-            config=types.GenerateContentConfig(
-                temperature=0.3,
-                max_output_tokens=512,
-            ),
+            config=types.GenerateContentConfig(temperature=0.3, response_mime_type="application/json"),
         )
-
-        if not response or not response.text:
-            return 0.5, _generate_fallback_honest_take(skill_analysis), _generate_fallback_tips(skill_analysis)
-
-        import re
-        text = response.text.strip()
-        text = re.sub(r"^```json\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-
-        result = json.loads(text)
-        return (
-            float(result.get("score", 0.5)),
-            result.get("honest_take", ""),
-            result.get("improvement_tips", []),
-        )
-
-    except Exception as e:
-        _gave_up = True
-        print(f"   ⚠️ AI assessment error, using the plain text instead: {e}")
-        return 0.5, _generate_fallback_honest_take(skill_analysis), _generate_fallback_tips(skill_analysis)
+        result = json.loads(response.text or "")
+        return min(1.0, max(0.0, float(result["score"]))), result.get("honest_take", ""), result.get("improvement_tips", [])
+    except Exception as error:  # a spent quota, a wrong key or no network
+        _asks_left = 0
+        print(f"⚠️ Gemini stopped answering, using the plain text for the rest: {error}")
+        return plain
 
 
-def _generate_fallback_honest_take(skill_analysis: dict) -> str:
-    """Generate an honest take without AI."""
-    match_pct = skill_analysis.get("match_pct", 0)
-    matched = skill_analysis.get("matched", [])
-    missing = skill_analysis.get("missing", [])
-
-    if match_pct >= 0.8:
-        return f"Strong skill match — you have {len(matched)} of the required skills covered. This is a solid fit for your profile. Apply with confidence."
-    elif match_pct >= 0.5:
-        missing_str = ", ".join(missing[:3])
-        return f"Decent match with room to grow. You're missing {missing_str}, but {len(matched)} matched skills gives you a fair shot. Worth applying if the role excites you."
-    elif match_pct >= 0.25:
-        missing_str = ", ".join(missing[:4])
-        return f"This is a stretch. You're missing key skills: {missing_str}. Apply if you're genuinely interested and can demonstrate fast learning ability, but be realistic about the odds."
-    else:
-        return f"Significant skill gap — you match {match_pct:.0%} of requirements. Unless you have exceptional projects or experience that compensate, this is a reach application."
+def _plain_take(skill_analysis: dict) -> str:
+    matched, missing = skill_analysis["matched"], skill_analysis["missing"]
+    if not matched and not missing:
+        return "No skills were found in this posting, so the score rests on the other factors. Read the posting itself."
+    text = f"You have {len(matched)} of the {len(matched) + len(missing)} skills found in this posting."
+    return f"{text} Not in your profile: {', '.join(missing[:4])}." if missing else text
 
 
-def _generate_fallback_tips(skill_analysis: dict) -> list[str]:
-    """Generate improvement tips without AI."""
-    tips = []
-    missing = skill_analysis.get("missing", [])
-
-    if missing:
-        tips.append(f"Learn {missing[0]} — it's the most critical missing skill for this role")
-    if len(missing) > 1:
-        tips.append(f"Build a project that demonstrates {missing[1]} skills")
-    tips.append("Highlight any relevant coursework or academic projects in your application")
-
-    return tips
+def _plain_tips(skill_analysis: dict) -> list[str]:
+    return [f"If you know {skill}, add it to your profile. If not, it is one to learn for this job." for skill in skill_analysis["missing"][:2]]
 
 
 def _determine_verdict(score: int) -> str:
     """Determine the verdict label from overall score."""
     if score >= 81:
-        return "Safety"
+        return "Close match"
     elif score >= 61:
-        return "Strong Match"
+        return "Good match"
     elif score >= 31:
-        return "Worth a Shot"
+        return "Partial match"
     else:
         return "Reach"
 
@@ -377,48 +335,49 @@ def score_job(job: dict, profile: dict) -> dict:
     }
     ai_score, honest_take, tips = _get_ai_assessment(job, profile, skill_analysis)
 
-    # ── Calculate Final Score ───────────────────────────────────
-    raw_score = (
-        skill_pct * WEIGHTS["skill_match"] +
-        edu_fit * WEIGHTS["education_fit"] +
-        exp_fit * WEIGHTS["experience_fit"] +
-        pref_pct * WEIGHTS["preferred_skills"] +
-        comp_score * WEIGHTS["competition"] +
-        loc_fit * WEIGHTS["location_fit"] +
-        ai_score * WEIGHTS["ai_holistic"]
-    )
+    factors = {
+        "skill_match": skill_pct if required_skills else None,
+        "education_fit": edu_fit,
+        "experience_fit": exp_fit,
+        "preferred_skills": pref_pct if preferred_skills else None,
+        "competition": comp_score,
+        "location_fit": loc_fit,
+        "ai_holistic": ai_score,
+    }
+    known = {name: value for name, value in factors.items() if value is not None}
+    overall_score = round(100 * sum(value * WEIGHTS[name] for name, value in known.items()) / sum(WEIGHTS[name] for name in known))
 
-    overall_score = int(round(raw_score * 100))
-    overall_score = max(0, min(100, overall_score))
+    def percent(name: str) -> float | None:
+        return None if factors[name] is None else round(factors[name] * 100, 1)
 
     return {
         "overall_score": overall_score,
         "verdict": _determine_verdict(overall_score),
-        "skill_match_pct": round(skill_pct * 100, 1),
-        "education_fit": round(edu_fit * 100, 1),
-        "experience_fit": round(exp_fit * 100, 1),
-        "preferred_skill_pct": round(pref_pct * 100, 1),
-        "competition_estimate": round(comp_score * 100, 1),
-        "location_fit": round(loc_fit * 100, 1),
-        "ai_assessment": round(ai_score * 100, 1),
+        "skill_match_pct": percent("skill_match"),
+        "education_fit": percent("education_fit"),
+        "experience_fit": percent("experience_fit"),
+        "preferred_skill_pct": percent("preferred_skills"),
+        "competition_estimate": percent("competition"),
+        "location_fit": percent("location_fit"),
+        "ai_assessment": percent("ai_holistic"),
         "honest_take": honest_take,
         "improvement_tips": tips,
         "apply_priority": _determine_priority(overall_score, exp_fit),
         "skill_breakdown": {
             "matched": matched,
             "missing": missing,
-            "preferred_matched": pref_matched if 'pref_matched' in dir() else [],
+            "preferred_matched": pref_matched,
         },
     }
 
 
-def run_scoring_pipeline(limit: int = 50) -> dict:
+def run_scoring_pipeline(limit: int = -1) -> dict:
     """
     Score all unscored jobs against the user profile.
     Returns stats.
     """
-    global _gave_up
-    _gave_up = False
+    global _asks_left
+    _asks_left = settings.gemini_jobs_per_run if settings.gemini_api_key else 0
     profile = get_profile()
     if not profile or not profile.get("skills"):
         print("⚠️ No profile or skills set — please configure your profile first")
@@ -439,8 +398,6 @@ def run_scoring_pipeline(limit: int = 50) -> dict:
             save_chance_score(job["id"], score)
             stats["scored"] += 1
 
-            emoji = "💎" if score["overall_score"] >= 81 else "🟢" if score["overall_score"] >= 61 else "🟡" if score["overall_score"] >= 31 else "🔴"
-            print(f"   {emoji} {score['overall_score']}/100 [{score['verdict']}] {job['company']} - {job['title']}")
 
         except Exception as e:
             stats["errors"] += 1
