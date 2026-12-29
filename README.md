@@ -1,106 +1,84 @@
-# ⚡ Employmentmaxxing — Telemetry AI Job Command Center
+# Employmentmaxxing
 
-A free, self-hosted AI job tracker for CS students targeting **US AI/ML, SWE, and Quantum internships, co-ops, and entry-level positions**.
+A job board that runs on your own computer, for CS students looking for US internships, co-ops and first jobs in AI, software, data and quantum.
 
-Employmentmaxxing directly scrapes official company career portals (Greenhouse & Lever APIs), top Y Combinator & VC portfolio startups, community tracking repos, and job boards multiple times daily. It sanitizes HTML formatting, verifies direct apply URLs via active HTTP checks, purges Senior/Lead roles, and provides an honest 7-factor resume match score calibrated to your exact background.
+It reads 151 company job boards, six student-run lists on GitHub and the newest "Who is hiring?" thread on Hacker News. It drops what a student cannot use, and shows the rest in one feed with dates, filters, a match score and a board for your applications.
 
----
+![The job feed, sorted by match](docs/feed.png)
 
-## ✨ Features
+## What it does
 
-- ⚡ **Direct Official Company ATS Scraper**: Scrapes 100+ top tech companies (Stripe, OpenAI, Anthropic, Databricks, Figma, Vercel, Scale AI, Coinbase, Roblox, Cloudflare, etc.).
-- 🚀 **Top 130 AI & Tech Startup Scraper**: Queries Y Combinator (YC), a16z, Sequoia, and Benchmark portfolio startups.
-- 🔗 **Active Link Verification Layer**: Performs async HTTP checks on `apply_url` links to automatically detect and deactivate 404/expired postings.
-- 🇺🇸 **Strict US Location Enforcement**: Filters out international listings (London, Berlin, Barcelona, Tokyo, etc.) so only US & US-Remote jobs are indexed.
-- 🚫 **Senior & Lead Role Exclusion**: Purges "Senior", "Lead", "Principal", "Director", "Manager", "Staff" roles to focus strictly on Internships, Co-ops, and Entry-Level / New Grad positions.
-- 📅 **Released Date & Scraped Timestamp**: Shows exact posting release dates so you can apply early.
-- 🎨 **Sci-Fi Cyber-Telemetry Command HUD UI**: Inspired by futuristic space telemetry interfaces with pure jet black `#010101`, electric purple `#8b4bbe`, and neon green `#83f558` accents.
-- 📊 **Multi-Select Checkboxes & Company Tiers**: Multi-select categories (`AI/ML`, `SWE`, `Quantum`, `Data Science`), experience levels (`Internship`, `Co-op`, `New Grad`), and company tiers (`Top 10`, `Top 20`, `Top 50`, `Startups Only`).
-- 📌 **Kanban Application Board**: Track applications across 6 stages (`Interested` → `Applied` → `Screening` → `Interview` → `Offer` → `Rejected`).
+- **Reads company boards directly.** The boards are public pages on Greenhouse, Lever, Ashby and Workday. Each one in [`backend/data/boards.json`](backend/data/boards.json) was checked to be live in December 2026. Add your own in `backend/data/ats_overrides.json`. BambooHR boards work too.
+- **Keeps early-career jobs.** Internships, co-ops, new grad jobs, and full-time jobs that ask for two years or less. Senior, lead, staff and manager titles are dropped, and so are full-time jobs that do not say how many years they want.
+- **Keeps US jobs.** A posting is dropped when its place names another country. A place it does not recognise is kept.
+- **Closes jobs that are gone.** A job that leaves its company board or GitHub list is closed at the next update. Each update also opens 200 other links and closes the ones that answer "gone".
+- **Merges duplicates** found in more than one place.
+- **Scores a job against your profile** out of 100, from up to seven factors: skills, degree, level, nice-to-have skills, how sought after the company is, place, and Gemini's view if you add a key. It is an estimate, not your chance of being hired. A factor that is not known is left out, and a posting that names no skills gets no score. Most jobs from the GitHub lists have only a title, so most of them have no score.
+- **Tracks applications** in six columns, from Interested to Offer or Rejected.
 
----
+One update on 29 December 2026 took about seven minutes and left 5,344 open jobs, 2,838 of them posted in the last 30 days.
 
-## 🛠️ Tech Stack
+## What it leaves out on purpose
 
-- **Backend**: FastAPI (Python 3.11+), SQLite (WAL mode), APScheduler, httpx, BeautifulSoup4, rapidfuzz.
-- **AI / Matching Engine**: Gemini Flash API + Deterministic 7-Factor Resume Match Engine.
-- **Frontend**: Vanilla HTML5, CSS3 Cyber-HUD Theme, JavaScript ES Modules, Chart.js.
+Defence contractors, and jobs that require US citizenship or a security clearance. This is on by default. Turn either off with `EXCLUDE_DEFENSE=false` or `EXCLUDE_CITIZENSHIP_REQUIRED=false`.
 
----
+## Run it
 
-## 🚀 Quick Start
-
-### 1. Installation
+You need Python 3.11 or newer.
 
 ```bash
 git clone https://github.com/bananatruck/employmentmaxxing.git
 cd employmentmaxxing/backend
-
-# Create virtual environment and install dependencies
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
-```
-
-### 2. Environment Setup
-
-Create a `.env` file in `backend/`:
-
-```env
-GEMINI_API_KEY=your_google_ai_studio_key_here
-SCRAPE_INTERVAL_HOURS=4
-DEBUG=true
-```
-
-### 3. Run Server
-
-```bash
 ./venv/bin/python main.py
 ```
 
-Open your browser to:
-👉 **`http://localhost:8000`**
+Open http://localhost:8000 and choose **Update now**. The first update takes several minutes. After that it updates every six hours while the server is running.
 
----
+Then add your skills under **Profile** to get match scores.
 
-## 📁 Project Structure
+Settings are optional. They are listed in [`backend/.env.example`](backend/.env.example).
 
-```
-employmentmaxxing/
-├── backend/
-│   ├── main.py                    # FastAPI application & server entrypoint
-│   ├── config.py                  # Settings & environment variables
-│   ├── database.py                # SQLite schema, queries & US location filter
-│   ├── scheduler.py               # APScheduler background automation
-│   ├── clean_html.py              # HTML tag sanitizer & Senior role purger
-│   ├── scrapers/
-│   │   ├── company_ats_scraper.py # Greenhouse & Lever official company API scraper
-│   │   ├── startup_scraper.py     # YC & VC portfolio startup scraper
-│   │   ├── link_verifier.py       # Active HTTP link verification layer
-│   │   ├── jobspy_scraper.py      # LinkedIn / Indeed / Glassdoor / Google Jobs
-│   │   ├── github_scraper.py      # Community tracking repo scraper
-│   │   ├── quantum_scraper.py     # Quantum-specific job board scraper
-│   │   └── deduplicator.py        # Cross-source fuzzy deduplication
-│   ├── analysis/
-│   │   ├── jd_parser.py           # Structured JD data extractor
-│   │   ├── chance_scorer.py       # 7-factor resume match scorer
-│   │   └── skill_taxonomy.py      # 200+ canonical skill mappings
-│   └── routes/
-│       ├── jobs.py                # Jobs listing API with company tiers & sorting
-│       ├── profile.py             # User profile & CV matrix CRUD
-│       ├── applications.py        # Application tracker Kanban CRUD
-│       └── analytics.py           # Statistics & scrape triggers
-├── frontend/
-│   ├── index.html                 # Main Cyber-HUD Single Page Application
-│   ├── css/
-│   │   └── style.css              # Cyber-Telemetry theme (#010101, #8b4bbe, #83f558)
-│   └── js/
-│       ├── app.js                 # SPA router & state manager
-│       └── components/            # Modular UI components
-└── README.md
+## Your data
+
+Your profile, applications and jobs are in one file, `backend/employmentmaxxing.db`. There is no account and no tracking, and the page loads nothing from other websites. The server answers only to your own computer, because it has no login.
+
+If you add a Gemini key, postings are sent to Google together with your skills, degree, graduation year and notes. Your name and university are not sent.
+
+## How it treats the sites it reads
+
+It follows each site's `robots.txt`, sends one request at a time to a host with at least a second between them, waits when a server asks it to, and says who it is. The code is in [`backend/scrapers/http.py`](backend/scrapers/http.py).
+
+LinkedIn, Indeed and Glassdoor forbid automated searches, so they are not read. An old JobSpy scraper for them is still in the code. It is off, its package is not installed, and none of the rules above apply to it.
+
+## Limits
+
+- It reads titles and text with word lists. It will sometimes keep a job it should drop, or the other way round.
+- Company boards that only work in a browser cannot be read.
+- It has no login, so do not put it on a public server.
+
+## Tests
+
+```bash
+cd backend
+./venv/bin/pip install -r requirements-dev.txt
+./venv/bin/python -m pytest -q tests
 ```
 
----
+## Layout
 
-## 📜 License
+| Folder | What is in it |
+|---|---|
+| `backend/scrapers` | The sources, link checks and merging |
+| `backend/analysis` | Job type, skills and the match score |
+| `backend/utils` | What is let in: place, level and exclusions |
+| `backend/routes` | The API that the page uses |
+| `frontend` | The page, in plain HTML, CSS and JavaScript |
+| `site` | The project's website |
 
-MIT License — Built for personal, self-hosted job tracking.
+Built with FastAPI, SQLite, APScheduler, httpx, Beautiful Soup and RapidFuzz.
+
+## License
+
+[MIT](LICENSE)

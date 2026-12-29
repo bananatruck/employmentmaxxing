@@ -1,3 +1,5 @@
+> An early plan, kept as history. Parts of it were never built or have since been dropped. The README describes what exists.
+
 # Employmentmaxxing 2.1 — Global ATS Discovery & Incremental Crawler Plan
 
 Employmentmaxxing will discover boards globally, scan them incrementally, normalize matching postings into SQLite, deactivate removed listings, and expose coverage through the existing API.

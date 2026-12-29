@@ -1,3 +1,5 @@
+> An early plan, kept as history. Parts of it were never built or have since been dropped. The README describes what exists.
+
 # Employmentmaxxing — AI-Powered Job Tracker
 
 A free, self-hosted web application that scrapes AI/ML/SWE/Quantum internship and co-op postings multiple times daily, displays them on a sleek dashboard, and provides honest, analytical "chance scoring" — all without needing a custom resume.
