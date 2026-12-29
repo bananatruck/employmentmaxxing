@@ -1,86 +1,169 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Employmentmaxxing is a self-hosted telemetry job command center for CS students targeting US internships, co-ops, and entry-level roles.">
-    <meta name="theme-color" content="#0a0a0e">
-    <title>Employmentmaxxing — Job search telemetry</title>
-    <link rel="stylesheet" href="styles.css">
-  </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <div class="alert"><span>●</span> NERV JOB INTELLIGENCE SYSTEM <b>// SELF-HOSTED</b></div>
-    <header>
-      <a class="brand" href="#top" aria-label="Employmentmaxxing home"><span class="nerv-mark">N</span><span>Employment<span>maxxing</span></span></a>
-      <nav aria-label="Primary navigation"><a href="#intel">Intel</a><a href="#scoring">Scoring</a><a href="#pipeline">Pipeline</a><a href="#stack">System</a></nav>
-      <a class="repo" href="https://github.com/bananatruck/employmentmaxxing">GitHub <span>↗</span></a>
-    </header>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'self'">
+<title>Employmentmaxxing: tech internships and new grad jobs in one feed</title>
+<meta name="description" content="Search internships, co-ops and new grad jobs in software, AI, data and quantum, read from company job boards. A free, open source job tracker you run yourself.">
+<link rel="canonical" href="https://bananatruck.github.io/employmentmaxxing/">
+<meta name="theme-color" content="#2230c9">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Employmentmaxxing">
+<meta property="og:title" content="Tech internships and new grad jobs, with senior roles filtered out">
+<meta property="og:description" content="A dated snapshot of early-career jobs from company boards, and a tracker you run on your own computer.">
+<meta property="og:url" content="https://bananatruck.github.io/employmentmaxxing/">
+<meta property="og:image" content="https://bananatruck.github.io/employmentmaxxing/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Employmentmaxxing: tech internships and new grad jobs, with senior roles filtered out.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tech internships and new grad jobs, with senior roles filtered out">
+<meta name="twitter:description" content="A dated snapshot of early-career jobs from company boards, and a tracker you run on your own computer.">
+<meta name="twitter:image" content="https://bananatruck.github.io/employmentmaxxing/og.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Employmentmaxxing","description":"A job board that runs on your own computer, for computer science students looking for US internships, co-ops and first jobs.","url":"https://bananatruck.github.io/employmentmaxxing/","image":"https://bananatruck.github.io/employmentmaxxing/og.png","applicationCategory":"BusinessApplication","softwareRequirements":"Python 3.11 or newer","license":"https://github.com/bananatruck/employmentmaxxing/blob/main/LICENSE","codeRepository":"https://github.com/bananatruck/employmentmaxxing","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+</head>
+<body>
+<a class="skip" href="#jobs">Skip to the job list</a>
+<div class="top">
+  <header class="wrap bar">
+    <a class="brand" href="./">employmentmaxxing</a>
+    <nav aria-label="Main">
+      <a href="#jobs">Job list</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/bananatruck/employmentmaxxing">GitHub</a>
+    </nav>
+  </header>
+  <div class="wrap hero">
+    <div>
+      <h1>Tech internships and new grad jobs, with senior roles filtered out.</h1>
+      <p class="lede">For US computer science students looking for an internship, co-op or first job in software, AI, data or quantum. It reads company job boards, drops what a student cannot use, and puts the rest in one list.</p>
+      <p class="actions">
+        <a class="button primary" href="#jobs">Search the job list</a>
+        <a class="button ghost" href="#install">Run it on your computer</a>
+      </p>
+    </div>
+    <div class="sieve">
+      <h2>Titles it drops</h2>
+      <ul class="dropped">
+        <li><s>Senior</s></li><li><s>Staff</s></li><li><s>Lead</s></li><li><s>Principal</s></li>
+        <li><s>Manager</s></li><li><s>Director</s></li><li><s>Architect</s></li><li><s>VP</s></li>
+      </ul>
+      <p class="unless">A title that also says intern, new grad or "Engineer I" is kept.</p>
+      <h2>Jobs it keeps</h2>
+      <ul class="kept">
+        <li>Internships</li><li>Co-ops</li><li>New grad</li><li>Full-time asking two years or less</li>
+      </ul>
+    </div>
+  </div>
+</div>
 
-    <main id="main">
-      <section class="hero" id="top">
-        <div class="scan-line" aria-hidden="true"></div>
-        <div class="hero-copy">
-          <p class="eyebrow">US AI/ML · SWE · Quantum roles</p>
-          <h1>Find the signal.<br><em>Track every move.</em></h1>
-          <p class="lede">A free, self-hosted command center that gathers early-career roles from official company systems, verifies direct application links, scores fit against your background, and tracks every application.</p>
-          <div class="actions"><a class="button primary" href="https://github.com/bananatruck/employmentmaxxing">Deploy it yourself <span>↗</span></a><a class="button secondary" href="#intel">View capabilities <span>↓</span></a></div>
-          <div class="scope"><span><i></i> Internships</span><span><i></i> Co-ops</span><span><i></i> Entry level</span><span><i></i> US + US remote</span></div>
+<main>
+  <section class="wrap" id="jobs" aria-labelledby="jobs-title">
+    <h2 id="jobs-title">The job list</h2>
+    <p class="note">This is a saved copy of the open jobs on company boards. It does not update itself. Each link goes to the company's own posting.</p>
+    <p class="snapshot" id="snapshot"></p>
+    <p class="stale" id="stale" hidden></p>
+
+    <noscript><p class="message">The search needs JavaScript. You can still <a href="jobs.json">read the list as a JSON file</a>, or install the app below.</p></noscript>
+
+    <form id="filters" hidden role="search" aria-label="Filter jobs">
+      <label class="wide">Keyword
+        <input type="search" name="keyword" placeholder="Title or company" autocomplete="off">
+      </label>
+      <label>Place
+        <input type="search" name="place" placeholder="City or state" autocomplete="off">
+      </label>
+      <label>Level
+        <select name="level">
+          <option value="">Any level</option>
+          <option value="intern">Internship</option>
+          <option value="co-op">Co-op</option>
+          <option value="new_grad">New grad</option>
+          <option value="full_time">Full-time, 0 to 2 years</option>
+        </select>
+      </label>
+      <label>Field
+        <select name="type">
+          <option value="">Any field</option>
+          <option value="SWE">Software</option>
+          <option value="AI/ML">AI and machine learning</option>
+          <option value="Data Science">Data</option>
+          <option value="Quantum">Quantum</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" name="remote"> Remote only</label>
+    </form>
+
+    <p class="count" id="count" role="status"></p>
+    <p class="message" id="message"></p>
+    <ul class="jobs" id="list"></ul>
+    <button type="button" class="button line" id="more" hidden>Show more jobs</button>
+  </section>
+
+  <section class="band" id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <h2 id="install-title">Run the whole thing on your computer</h2>
+      <p class="intro">The list above is only the company boards. The app also reads six student-run lists on GitHub and the newest "Who is hiring?" thread on Hacker News. It updates every six hours while it is running, scores jobs against your skills and tracks your applications. It is free and open source, with no account.</p>
+      <figure>
+        <a href="feed.png"><img src="feed.png" width="1440" height="900" loading="lazy" alt="The app's job feed: search and filters on the left, job cards with match scores, posting dates and Open posting buttons on the right."></a>
+        <figcaption>The app after an update on 29 December 2026, showing real jobs and a made-up profile.</figcaption>
+      </figure>
+      <div class="setup">
+        <div>
+          <h3>Install</h3>
+          <p>You need Python 3.11 or newer and git. These commands are for macOS and Linux.</p>
+          <pre tabindex="0" aria-label="Install commands"><code>git clone https://github.com/bananatruck/employmentmaxxing.git
+cd employmentmaxxing/backend
+python3 -m venv venv
+./venv/bin/pip install -r requirements.txt
+./venv/bin/python main.py</code></pre>
         </div>
-
-        <div class="dashboard" aria-label="Employmentmaxxing dashboard preview">
-          <div class="dash-top"><div><span class="nerv-mark small">N</span><b>JOB FEED</b></div><small>LAST SYNC 09:42:18</small><i>LIVE</i></div>
-          <div class="dash-body">
-            <aside><b>COMMAND</b><a class="active">▦ Job Intel</a><a>◫ App Tracker</a><a>◉ Profile</a><a>⌁ Analytics</a><span>SOURCES</span><p><i></i> Official ATS</p><p><i></i> Startup boards</p><p><i></i> Community feeds</p></aside>
-            <section class="feed">
-              <div class="feed-head"><div><small>POSITION FEED</small><b>High-signal matches</b></div><button type="button" aria-label="Decorative filter control">FILTER: ≥ 70</button></div>
-              <article class="job"><div class="company">A</div><div><small>ANTHROPIC · SAN FRANCISCO, CA</small><b>Software Engineer, Early Career</b><span>Python&nbsp;&nbsp; TypeScript&nbsp;&nbsp; Systems</span></div><div class="match"><strong>91</strong><small>MATCH</small></div></article>
-              <article class="job"><div class="company violet">Q</div><div><small>QUANTUM LAB · US REMOTE</small><b>Quantum Software Intern</b><span>Python&nbsp;&nbsp; Qiskit&nbsp;&nbsp; Research</span></div><div class="match"><strong>84</strong><small>MATCH</small></div></article>
-              <article class="job"><div class="company blue">C</div><div><small>CLOUDFLARE · AUSTIN, TX</small><b>Software Engineer — New Grad</b><span>Go&nbsp;&nbsp; Networking&nbsp;&nbsp; Linux</span></div><div class="match"><strong>78</strong><small>MATCH</small></div></article>
-            </section>
-          </div>
-          <div class="dash-foot"><span>312 ACTIVE ROLES</span><span>27 NEW TODAY</span><span>04 HIGH MATCH</span></div>
+        <div>
+          <h3>Then</h3>
+          <ol>
+            <li>Open <code>http://localhost:8000</code> in your browser.</li>
+            <li>Choose <b>Update now</b>. The first update takes about seven minutes.</li>
+            <li>Add your skills under <b>Profile</b> to get match scores.</li>
+          </ol>
         </div>
-      </section>
+      </div>
+    </div>
+  </section>
 
-      <section class="intel" id="intel">
-        <div class="section-heading"><p class="eyebrow">INTEL / 01</p><h2>More signal.<br>Less job-board noise.</h2><p>Employmentmaxxing combines approved public sources, normalizes each result, removes obvious senior roles, and prioritizes direct employer application links.</p></div>
-        <div class="source-map">
-          <div class="source-card"><small>OFFICIAL ATS</small><b>Greenhouse · Lever · Workday</b><span>direct company listings</span></div>
-          <div class="source-card"><small>STARTUPS</small><b>YC + portfolio boards</b><span>early team opportunities</span></div>
-          <div class="source-card"><small>DISCOVERY</small><b>JobSpy · GitHub · HN</b><span>broader lead generation</span></div>
-          <i>↓</i><i>↓</i><i>↓</i>
-          <div class="processor"><span>NORMALIZE</span><span>ELIGIBILITY</span><span>DEDUPLICATE</span><span>VERIFY URL</span><b>→ CLEAN POSITION FEED</b></div>
-        </div>
-      </section>
+  <section class="wrap" aria-labelledby="how-title">
+    <h2 id="how-title">What the app does with a posting</h2>
+    <dl class="rows">
+      <div><dt>Reads</dt><dd>151 company boards on Greenhouse, Lever, Ashby and Workday, the six GitHub lists and the Hacker News thread. It follows each site's robots.txt and waits at least a second between requests to the same host.</dd></div>
+      <div><dt>Keeps</dt><dd>Internships, co-ops, new grad jobs and full-time jobs that ask for two years or less. A place that names another country is dropped.</dd></div>
+      <div><dt>Closes</dt><dd>A job that leaves its company board or GitHub list is closed at the next update. Duplicates are merged.</dd></div>
+      <div><dt>Scores</dt><dd>Out of 100, from up to seven factors. A factor it does not know is left out. A posting that names no skills gets no score. It is an estimate, not your chance of being hired.</dd></div>
+      <div><dt>Tracks</dt><dd>Your applications, in six columns from Interested to Offer or Rejected.</dd></div>
+    </dl>
+  </section>
 
-      <section class="scoring" id="scoring">
-        <div class="score-console">
-          <div class="console-head"><span>FIT_ANALYSIS.EXE</span><i>PROFILE CALIBRATED</i></div>
-          <div class="ring"><strong>87</strong><span>OVERALL FIT</span></div>
-          <div class="bars"><p><span>Skills match</span><i style="--score:92%"></i><b>92</b></p><p><span>Experience</span><i style="--score:78%"></i><b>78</b></p><p><span>Education</span><i style="--score:95%"></i><b>95</b></p><p><span>Projects</span><i style="--score:84%"></i><b>84</b></p></div>
-          <p class="verdict"><span>RECOMMENDATION</span> Strong target. Emphasize distributed systems project and Python tooling.</p>
-        </div>
-        <div><p class="eyebrow">SCORING / 02</p><h2>An honest score, tied to your profile.</h2><p>Each role gets a seven-factor resume match score calibrated against your own skills, education, projects, location, and experience—not a generic keyword count.</p><ul><li>Inspect the reasoning behind each score</li><li>See strengths, gaps, and targeted advice</li><li>Keep profile data in your self-hosted system</li></ul></div>
-      </section>
+  <section class="wrap" aria-labelledby="limits-title">
+    <h2 id="limits-title">Know before you rely on it</h2>
+    <ul class="limits">
+      <li>The filters are word lists. They sometimes keep a job they should drop, or drop one you wanted. Read the posting. A title like "Senior Software Engineer I" counts as entry level and gets through.</li>
+      <li>The app leaves out defence contractors and jobs that require US citizenship or a clearance, unless you turn that off. Work permission rules can still slip through.</li>
+      <li>The list on this page has no match scores, and some of its postings are old. Check the date.</li>
+      <li>Most jobs from the GitHub lists are titles only, so about three in four jobs in the app have no score.</li>
+      <li>The app needs a computer that stays on to keep updating. The first update takes about seven minutes.</li>
+      <li>It has no login. Do not put it on a public server.</li>
+    </ul>
+  </section>
+</main>
 
-      <section class="pipeline" id="pipeline">
-        <div class="section-heading"><p class="eyebrow">TRACKING / 03</p><h2>Every application has a state.</h2><p>Move opportunities through a six-stage board and keep the full job-search operation visible in one place.</p></div>
-        <div class="kanban" aria-label="Application pipeline preview">
-          <article><header><b>INTERESTED</b><span>12</span></header><div><small>OpenAI</small><b>Software Engineer</b><span>match 88</span></div><div><small>Scale AI</small><b>ML Platform Intern</b><span>match 82</span></div></article>
-          <article><header><b>APPLIED</b><span>08</span></header><div><small>Cloudflare</small><b>New Grad Engineer</b><span>2 days ago</span></div><div><small>Figma</small><b>Security Intern</b><span>5 days ago</span></div></article>
-          <article><header><b>SCREENING</b><span>03</span></header><div class="hot"><small>Anthropic</small><b>Research Tools</b><span>call tomorrow</span></div></article>
-          <article><header><b>INTERVIEW</b><span>01</span></header><div class="hot"><small>Quantum Lab</small><b>Software Intern</b><span>round 2</span></div></article>
-        </div>
-      </section>
-
-      <section class="stack" id="stack">
-        <div><p class="eyebrow">SYSTEM / 04</p><h2>Personal infrastructure for a hard search.</h2><p>FastAPI serves the intelligence engine and APIs. A lightweight JavaScript dashboard presents the feed, pipeline, profile, and analytics. APScheduler keeps sources fresh, while SQLite stores the local operating picture.</p><a href="https://github.com/bananatruck/employmentmaxxing#-quick-start">Read the setup guide ↗</a></div>
-        <div class="stack-grid"><span><small>API</small><b>FastAPI</b></span><span><small>DATA</small><b>SQLite</b></span><span><small>SCHEDULE</small><b>APScheduler</b></span><span><small>SCRAPING</small><b>HTTPX + BS4</b></span><span><small>ANALYSIS</small><b>Profile scoring</b></span><span><small>UI</small><b>Vanilla JS</b></span></div>
-      </section>
-
-      <section class="cta"><p class="eyebrow">OPEN SOURCE · SELF-HOSTED</p><h2>Run your job search like an operation.</h2><a class="button light" href="https://github.com/bananatruck/employmentmaxxing">View Employmentmaxxing on GitHub <span>↗</span></a></section>
-    </main>
-    <footer><a class="brand" href="#top"><span class="nerv-mark">N</span><span>Employment<span>maxxing</span></span></a><p>Telemetry for the early-career job search.</p><a href="https://github.com/bananatruck/employmentmaxxing">Source ↗</a></footer>
-  </body>
+<footer>
+  <div class="wrap">
+    <p>This site sets no cookies and loads nothing from other hosts.</p>
+    <p><a href="privacy.html">Privacy</a> <a href="https://github.com/bananatruck/employmentmaxxing">Source and issues</a> <a href="https://github.com/bananatruck/employmentmaxxing/blob/main/LICENSE">MIT licence</a> <a href="fonts/OFL.txt">Font licence</a></p>
+  </div>
+</footer>
+</body>
 </html>
