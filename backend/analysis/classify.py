@@ -26,7 +26,11 @@ _INTERN = _any(["interns?", "internships?", "trainee", "student (?:researcher|de
 _COOP = _any(["co-?ops?"])
 _NEW_GRAD = _any([
     r"new[ -]?grad(?:uate)?s?", "entry[ -]level", "junior", "jr", "early[ -]career", "university grad(?:uate)?",
-    "recent graduates?", "(?:software|data|ml|ai) (?:engineer|scientist|analyst) i",
+    "recent graduates?",
+])
+# Entry level on their own, but not after "Senior": some companies have a "Senior Software Engineer I".
+_FIRST_LEVEL = _any([
+    "(?:software|data|ml|ai) (?:engineer|scientist|analyst) i",
     "associate (?:software|data|ml|ai|machine learning|systems) (?:engineer|scientist|analyst|developer)",
 ])
 _REMOTE = _any(["remote", "work from home", "wfh"])
@@ -40,6 +44,11 @@ def classify_job_type(title: str, description: str = "") -> str:
     return "Other"
 
 
+def says_early_career(title: str) -> bool:
+    """The title says internship, co-op or new graduate in so many words."""
+    return any(pattern.search(title or "") for pattern in (_COOP, _INTERN, _NEW_GRAD))
+
+
 def detect_experience_level(title: str, description: str = "") -> str:
     """intern, co-op, new_grad or full_time. A posting's title is where employers say it."""
     title = title or ""
@@ -47,7 +56,7 @@ def detect_experience_level(title: str, description: str = "") -> str:
         return "co-op"
     if _INTERN.search(title):
         return "intern"
-    if _NEW_GRAD.search(title):
+    if _NEW_GRAD.search(title) or _FIRST_LEVEL.search(title):
         return "new_grad"
     return "full_time"
 

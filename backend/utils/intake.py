@@ -3,7 +3,7 @@
 import html
 import re
 
-from analysis.classify import classify_job_type, detect_experience_level
+from analysis.classify import classify_job_type, detect_experience_level, says_early_career
 from config import settings
 from utils.exclusion_filter import is_job_eligible
 from utils.us_location import is_us_location
@@ -21,7 +21,7 @@ _YEARS = re.compile(
 
 def is_senior_role(title: str) -> bool:
     """Senior, lead or manager, unless the title also says it is an internship or entry level."""
-    return bool(SENIOR.search(title or "")) and detect_experience_level(title) == "full_time"
+    return bool(SENIOR.search(title or "")) and not says_early_career(title)
 
 
 def years_asked(text: str) -> int | None:

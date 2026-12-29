@@ -103,3 +103,10 @@ def test_no_cookies_or_browser_storage():
 
 def test_file_values_are_never_written_as_markup():
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(", text("*.js"))
+
+
+def test_no_listed_job_has_a_senior_title():
+    from utils.intake import is_senior_role
+
+    jobs = json.loads((SITE / "jobs.json").read_text(encoding="utf-8"))["jobs"]
+    assert [job["title"] for job in jobs if is_senior_role(job["title"])] == []

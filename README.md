@@ -18,7 +18,7 @@ Website, with a searchable snapshot of the company board jobs: https://bananatru
 - **Scores a job against your profile** out of 100, from up to seven factors: skills, degree, level, nice-to-have skills, how sought after the company is, place, and Gemini's view if you add a key. It is an estimate, not your chance of being hired. A factor that is not known is left out, and a posting that names no skills gets no score. Most jobs from the GitHub lists have only a title, so most of them have no score.
 - **Tracks applications** in six columns, from Interested to Offer or Rejected.
 
-One update on 29 December 2026 took about seven minutes and left 5,029 open jobs, 2,622 of them posted in the last 30 days.
+One update on 29 December 2026 took about seven minutes and left about 5,000 open jobs, about 2,600 of them posted in the last 30 days.
 
 ## What it leaves out on purpose
 

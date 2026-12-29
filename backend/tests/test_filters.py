@@ -54,6 +54,15 @@ def test_senior_titles():
     assert not is_senior_role("Lead Generation Intern")
 
 
+def test_a_level_number_does_not_undo_a_senior_title():
+    assert is_senior_role("Senior Software Engineer I")
+    assert is_senior_role("Principal Software Engineer I - Snowhouse Foundation")
+    assert is_senior_role("Senior Data Scientist I, Marketing")
+    assert is_senior_role("Staff Engineer 1")
+    assert not is_senior_role("Software Engineer I")
+    assert not is_senior_role("Member of Technical Staff, AI Products (Early Career - Industry)")
+
+
 def test_exclusions_match_whole_names():
     assert is_defense_contractor("Palantir Technologies")
     assert is_defense_contractor("SAIC")
