@@ -43,6 +43,7 @@ PRESTIGE_TIERS = {
 
 # ── Initialize Gemini client ────────────────────────────────────────
 _client = None
+_gave_up = False  # after one failure, such as a spent quota, stop asking for the rest of this run
 
 
 def _get_client():
@@ -194,7 +195,8 @@ def _get_ai_assessment(job: dict, profile: dict, skill_analysis: dict) -> tuple[
     Get Gemini's holistic assessment: honest take + improvement tips.
     Returns (score_0_to_1, honest_take_text, improvement_tips_list).
     """
-    client = _get_client()
+    global _gave_up
+    client = None if _gave_up else _get_client()
     if not client:
         return 0.5, _generate_fallback_honest_take(skill_analysis), _generate_fallback_tips(skill_analysis)
 
@@ -249,7 +251,8 @@ Respond ONLY with JSON:
         )
 
     except Exception as e:
-        print(f"   ⚠️ AI assessment error: {e}")
+        _gave_up = True
+        print(f"   ⚠️ AI assessment error, using the plain text instead: {e}")
         return 0.5, _generate_fallback_honest_take(skill_analysis), _generate_fallback_tips(skill_analysis)
 
 
@@ -414,6 +417,8 @@ def run_scoring_pipeline(limit: int = 50) -> dict:
     Score all unscored jobs against the user profile.
     Returns stats.
     """
+    global _gave_up
+    _gave_up = False
     profile = get_profile()
     if not profile or not profile.get("skills"):
         print("⚠️ No profile or skills set — please configure your profile first")

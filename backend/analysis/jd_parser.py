@@ -127,11 +127,8 @@ def analyze_job_with_regex(job: dict) -> dict:
     # Extract skills by matching against our taxonomy
     required_skills = []
     for alias, canonical in SKILL_ALIASES.items():
-        # Use word boundary matching for short aliases
-        if len(alias) <= 2:
-            pattern = rf"\b{re.escape(alias)}\b"
-        else:
-            pattern = re.escape(alias)
+        # Whole words only: "scala" is not in "scalable". Not \b, which fails after "c++".
+        pattern = rf"(?<![\w+#]){re.escape(alias)}(?![\w+#])"
 
         if re.search(pattern, full_text, re.IGNORECASE):
             if canonical not in required_skills:

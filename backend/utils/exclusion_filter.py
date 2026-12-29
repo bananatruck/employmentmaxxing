@@ -5,6 +5,8 @@ Filters out Defense/Military contractors (including Palantir) and US Citizenship
 
 import re
 
+from config import settings
+
 DEFENSE_BLACK_LIST = [
     "palantir", "lockheed martin", "lockheed", "northrop grumman", "northrop", "raytheon", "rtx",
     "general dynamics", "l3harris", "l3 harris", "bae systems", "booz allen hamilton",
@@ -12,20 +14,14 @@ DEFENSE_BLACK_LIST = [
     "anduril", "textron", "oshkosh defense", "kratos", "defense intelligence",
 ]
 
+# Phrases that set a requirement. A plain mention of citizenship is usually the
+# equal opportunity paragraph, which says the opposite.
 CLEARANCE_PATTERNS = [
-    r"u\.?s\.?\s*citizenship\s*required",
-    r"u\.?s\.?\s*citizen\b",
-    r"must\s*be\s*a\s*u\.?s\.?\s*person",
-    r"green\s*card\s*required",
-    r"permanent\s*resident",
-    r"active\s*secret\s*clearance",
-    r"top\s*secret\s*/?\s*sci",
-    r"top\s*secret\b",
-    r"secret\s*clearance",
-    r"itar\s*compliant",
-    r"itar\s*restricted",
-    r"security\s*clearance\s*required",
-    r"dod\s*clearance",
+    r"u\.?s\.?\s*citizen(?:ship)?\s*(?:is\s*|status\s*is\s*)?(?:required|only)",
+    r"(?:must|need to|required to)\s*(?:be|have|hold|possess)\s*(?:an?\s*)?u\.?s\.?\s*(?:citizen|person)",
+    r"only\s*u\.?s\.?\s*(?:citizens|persons)",
+    r"(?:active|current|obtain|maintain|hold|possess|eligible for|requires?)\s*(?:and maintain\s*)?(?:an?\s*)?(?:active\s*)?(?:u\.?s\.?\s*)?(?:government\s*)?(?:top\s*secret|secret|security|ts/sci|dod)\s*(?:/?\s*sci\s*)?clearance",
+    r"(?:security\s*)?clearance\s*(?:is\s*)?required",
 ]
 
 
@@ -34,10 +30,7 @@ def is_defense_contractor(company: str = "") -> bool:
     if not company:
         return False
     c_lower = company.lower().strip()
-    for def_comp in DEFENSE_BLACK_LIST:
-        if def_comp in c_lower:
-            return True
-    return False
+    return any(re.search(rf"\b{re.escape(name)}\b", c_lower) for name in DEFENSE_BLACK_LIST)
 
 
 def requires_citizenship_or_clearance(description: str = "", title: str = "") -> bool:
@@ -60,12 +53,10 @@ def is_job_eligible(job_data: dict) -> tuple[bool, str]:
     title = job_data.get("title", "")
     description = job_data.get("description", "")
 
-    # Check defense contractor blacklist (including Palantir)
-    if is_defense_contractor(company):
+    if settings.exclude_defense and is_defense_contractor(company):
         return False, f"Defense contractor excluded ({company})"
 
-    # Check clearance/citizenship restrictions
-    if requires_citizenship_or_clearance(description, title):
+    if settings.exclude_citizenship_required and requires_citizenship_or_clearance(description, title):
         return False, "US Citizenship / Security Clearance restricted"
 
     return True, "Eligible"

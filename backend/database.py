@@ -12,19 +12,10 @@ from pathlib import Path
 from config import settings
 from utils.date_parser import normalize_posted_date
 from utils.exclusion_filter import is_job_eligible
+from utils.us_location import is_us_location
 
 
 DB_PATH = settings.db_path
-
-INTERNATIONAL_KEYWORDS = [
-    "london", "uk", "united kingdom", "berlin", "germany", "barcelona", "spain",
-    "paris", "france", "tokyo", "japan", "singapore", "sydney", "australia",
-    "toronto", "vancouver", "canada", "amsterdam", "netherlands", "dublin",
-    "ireland", "munich", "zurich", "switzerland", "stockholm", "sweden",
-    "bengaluru", "bangalore", "india", "mumbai", "delhi", "beijing", "china",
-    "shanghai", "sao paulo", "brazil", "tel aviv", "israel", "vienna", "austria",
-]
-
 
 def get_connection() -> sqlite3.Connection:
     """Get a database connection with row factory enabled."""
@@ -221,15 +212,6 @@ def generate_job_id(company: str, title: str, location: str = "") -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
-def is_us_location(location: str = "", title: str = "") -> bool:
-    """Check if location is strictly US or US Remote."""
-    text = f"{location} {title}".lower().strip()
-    for intl in INTERNATIONAL_KEYWORDS:
-        if intl in text:
-            return False
-    return True
-
-
 def insert_job(job_data: dict) -> bool:
     """Insert job into SQLite database after eligibility and location checks."""
     loc = job_data.get("location", "")
@@ -273,7 +255,7 @@ def insert_job(job_data: dict) -> bool:
     clean_date_posted = normalize_posted_date(raw_posted, default_date=now_iso[:10])
 
     desc_str = job_data.get("description", "")
-    from scrapers.jobspy_scraper import detect_experience_level, classify_job_type
+    from analysis.classify import detect_experience_level, classify_job_type
     exp_level = job_data.get("experience_level") or detect_experience_level(title, desc_str)
     j_type = job_data.get("job_type") or classify_job_type(title, desc_str)
 
@@ -561,6 +543,14 @@ def save_profile(profile_data: dict):
             profile_data.get("additional_context", ""),
         ),
     )
+    conn.commit()
+    conn.close()
+
+
+def clear_scores() -> None:
+    """Forget every score, so the next run uses the profile as it is now."""
+    conn = get_connection()
+    conn.execute("DELETE FROM chance_scores")
     conn.commit()
     conn.close()
 
@@ -1030,7 +1020,7 @@ def upsert_ats_job(job_data: dict) -> dict:
             conn.close()
             return {"inserted": False, "is_new": False, "is_updated": False, "reason": "duplicate", "job_id": existing_id}
 
-    from scrapers.jobspy_scraper import detect_experience_level, classify_job_type
+    from analysis.classify import detect_experience_level, classify_job_type
     exp_level = job_data.get("experience_level") or detect_experience_level(title, desc)
     j_type = job_data.get("job_type") or classify_job_type(title, desc)
 

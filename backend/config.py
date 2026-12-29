@@ -17,7 +17,9 @@ class Settings(BaseSettings):
 
     # ── App ───────────────────────────────────────────────────────────
     app_name: str = "Employmentmaxxing"
-    debug: bool = True
+    debug: bool = False
+    host: str = "127.0.0.1"  # there is no login, so only this computer can reach it
+    port: int = 8000
 
     # ── Database ──────────────────────────────────────────────────────
     db_path: str = str(BASE_DIR / "employmentmaxxing.db")
@@ -27,7 +29,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.0-flash"  # Free-tier Flash model
 
     # ── Scraping Schedule ─────────────────────────────────────────────
-    scrape_interval_hours: int = 3  # Run every N hours
+    scrape_interval_hours: int = 6
     scrape_max_results_per_query: int = 300
     scrape_delay_seconds: float = 2.0  # Delay between queries (rate limiting)
 
@@ -98,17 +100,19 @@ class Settings(BaseSettings):
     ats_overrides_file: str = str(BASE_DIR / "data" / "ats_overrides.json")
 
     # ── ATS Discovery & Crawler Settings ──────────────────────────────
-    ats_concurrency_limit: int = 15
-    ats_per_host_concurrency: int = 3
-    ats_request_delay_seconds: float = 0.5
-    ats_max_retries: int = 3
+    # How fast it asks and what it may ask for is decided in scrapers/http.py.
     ats_workday_max_pages: int = 15
-    ats_workday_max_jobs: int = 300
+    ats_workday_max_jobs: int = 100
     ats_enabled_providers: List[str] = Field(
-        default_factory=lambda: ["greenhouse", "workday"]
+        default_factory=lambda: ["greenhouse", "lever", "ashby", "workday", "bamboohr"]
     )
-    ats_registry_refresh_hours: int = 24
-    ats_global_scan_enabled: bool = True
+
+    # ── What to leave out ─────────────────────────────────────────────
+    exclude_defense: bool = True  # defence contractors, see utils/exclusion_filter.py
+    exclude_citizenship_required: bool = True  # jobs that need US citizenship or a clearance
+
+    # ── LinkedIn, Indeed and others through JobSpy ────────────────────
+    jobspy_enabled: bool = False  # see scrapers/jobspy_scraper.py before turning this on
 
     model_config = SettingsConfigDict(
         env_file=(str(BASE_DIR / ".env"), str(PROJECT_ROOT / ".env")),
