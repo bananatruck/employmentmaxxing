@@ -1,5 +1,6 @@
 """Runs the whole update every few hours: collect, clean, check links, merge, read, score."""
 
+import threading
 from datetime import datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -15,9 +16,23 @@ from scrapers.hn_scraper import run_hn_scrape
 from scrapers.link_verifier import verify_database_links
 
 _scheduler: BackgroundScheduler | None = None
+_running = threading.Lock()
+
+
+def is_running() -> bool:
+    return _running.locked()
 
 
 def run_full_pipeline() -> None:
+    """Run one update. A second call while one is under way does nothing."""
+    if _running.acquire(blocking=False):
+        try:
+            _update()
+        finally:
+            _running.release()
+
+
+def _update() -> None:
     print(f"\n🚀 Update started {datetime.now():%Y-%m-%d %H:%M}")
     boards = run_ats_scan_sync()
     print(f"🏢 {boards.get('boards_success', 0)} company boards read, {boards.get('boards_failed', 0)} failed")

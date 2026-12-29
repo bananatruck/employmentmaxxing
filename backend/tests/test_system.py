@@ -138,3 +138,25 @@ def test_analytics_api():
     assert "total_jobs" in data
     assert "total_scored" in data
     assert "jobs_by_type" in data
+
+
+def test_the_app_loads_nothing_from_other_websites():
+    import re
+
+    frontend = BASE_DIR.parent / "frontend"
+    for file in [f for f in frontend.rglob("*") if f.suffix in (".html", ".js", ".css")]:
+        text = file.read_text(encoding="utf-8")
+        assert not re.search(r"https?://(?!www\.w3\.org)", text), file.name
+        for name in re.findall(r"""(?:src|href)="(/static/[^"$]+)"|from '(\.[^']+)'""", text):
+            path = frontend / name[0].removeprefix("/static/") if name[0] else file.parent / name[1]
+            assert path.is_file(), f"{file.name} asks for {path}"
+
+
+def test_only_one_update_runs_at_a_time(monkeypatch):
+    import scheduler
+
+    inside = []
+    monkeypatch.setattr(scheduler, "_update", lambda: inside.append(client.get("/api/scrape/status").json()["is_running"]) or scheduler.run_full_pipeline())
+    scheduler.run_full_pipeline()
+    assert inside == [True]
+    assert client.get("/api/scrape/status").json()["is_running"] is False

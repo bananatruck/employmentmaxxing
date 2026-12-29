@@ -1,86 +1,26 @@
-/**
- * Employmentmaxxing API Client Wrapper
- */
-const API_BASE = '/api';
+/** Every call the page makes. All of them go to the server on this computer. */
+async function call(path, method = 'GET', body) {
+  const response = await fetch(`/api${path}`, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body && JSON.stringify(body),
+  });
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof answer.detail === 'string' ? answer.detail : `The server answered ${response.status}.`);
+  return answer;
+}
 
 export const API = {
-  // Jobs
-  async getJobs(params = {}) {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, val]) => {
-      if (val !== null && val !== undefined && val !== '') {
-        query.append(key, val);
-      }
-    });
-    const res = await fetch(`${API_BASE}/jobs?${query.toString()}`);
-    return res.json();
-  },
-
-  async getJobDetail(jobId) {
-    const res = await fetch(`${API_BASE}/jobs/${jobId}`);
-    return res.json();
-  },
-
-  // Profile
-  async getProfile() {
-    const res = await fetch(`${API_BASE}/profile`);
-    return res.json();
-  },
-
-  async saveProfile(profileData) {
-    const res = await fetch(`${API_BASE}/profile`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(profileData),
-    });
-    return res.json();
-  },
-
-  // Applications
-  async getApplications(status = null) {
-    const url = status ? `${API_BASE}/applications?status=${status}` : `${API_BASE}/applications`;
-    const res = await fetch(url);
-    return res.json();
-  },
-
-  async createApplication(jobId, status = 'interested', notes = '') {
-    const res = await fetch(`${API_BASE}/applications`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ job_id: jobId, status, notes }),
-    });
-    return res.json();
-  },
-
-  async updateApplication(appId, updates) {
-    const res = await fetch(`${API_BASE}/applications/${appId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    });
-    return res.json();
-  },
-
-  async deleteApplication(appId) {
-    const res = await fetch(`${API_BASE}/applications/${appId}`, {
-      method: 'DELETE',
-    });
-    return res.json();
-  },
-
-  // Analytics & Scrape
-  async getAnalytics() {
-    const res = await fetch(`${API_BASE}/analytics`);
-    return res.json();
-  },
-
-  async getScrapeStatus() {
-    const res = await fetch(`${API_BASE}/scrape/status`);
-    return res.json();
-  },
-
-  async triggerScrape() {
-    const res = await fetch(`${API_BASE}/scrape/trigger`, { method: 'POST' });
-    return res.json();
-  },
+  jobs: (params) => call(`/jobs?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value != null))}`),
+  job: (id) => call(`/jobs/${encodeURIComponent(id)}`),
+  profile: () => call('/profile'),
+  skills: () => call('/profile/skills'),
+  saveProfile: (profile) => call('/profile', 'POST', profile),
+  applications: () => call('/applications'),
+  track: (jobId) => call('/applications', 'POST', { job_id: jobId }),
+  move: (id, status) => call(`/applications/${id}`, 'PATCH', { status }),
+  untrack: (id) => call(`/applications/${id}`, 'DELETE'),
+  numbers: () => call('/analytics'),
+  status: () => call('/scrape/status'),
+  update: () => call('/scrape/trigger', 'POST'),
 };

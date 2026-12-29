@@ -8,7 +8,8 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
 import database
 from database import is_ats_run_locked
-from scheduler import run_full_pipeline
+from config import settings
+from scheduler import is_running, run_full_pipeline
 
 router = APIRouter(prefix="/api/scrape", tags=["Scrape Controls"])
 
@@ -16,7 +17,7 @@ router = APIRouter(prefix="/api/scrape", tags=["Scrape Controls"])
 @router.post("/trigger", status_code=status.HTTP_202_ACCEPTED)
 def trigger_manual_scrape(background_tasks: BackgroundTasks):
     """Run the whole update now, the same one the schedule runs. 409 when one is under way."""
-    if is_ats_run_locked().get("is_locked"):
+    if is_running() or is_ats_run_locked().get("is_locked"):
         raise HTTPException(status.HTTP_409_CONFLICT, "An update is already running.")
     background_tasks.add_task(run_full_pipeline)
     return {"status": "accepted"}
@@ -29,7 +30,9 @@ def get_scrape_status() -> dict[str, Any]:
     return {
         "status": "ok",
         "run_lock": coverage.get("run_lock", {}),
-        "is_running": coverage.get("run_lock", {}).get("is_locked", False),
+        "is_running": is_running() or bool(coverage.get("run_lock", {}).get("is_locked")),
+        "interval_hours": settings.scrape_interval_hours,
+        "uses_gemini": bool(settings.gemini_api_key),
         "boards_summary": {
             "total": coverage.get("boards_total", 0),
             "active": coverage.get("boards_active", 0),
