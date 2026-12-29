@@ -10,7 +10,7 @@ from utils.exclusion_filter import is_defense_contractor, requires_citizenship_o
 
 @pytest.mark.parametrize("place", [
     "Milwaukee, WI", "Indianapolis, IN", "Remote", "United States", "San Francisco, CA",
-    "New York City", "US / Remote", "Remote - US", "Vancouver, WA", "Dublin, OH", "",
+    "New York City", "US / Remote", "US, CA, Santa Clara", "Remote - US", "Vancouver, WA", "Dublin, OH", "",
 ])
 def test_us_places_are_kept(place):
     assert is_us_location(place)
@@ -18,7 +18,7 @@ def test_us_places_are_kept(place):
 
 @pytest.mark.parametrize("place", [
     "London", "London, UK", "Bengaluru, India", "Toronto, ON, Canada", "Dublin", "Warsaw, Poland",
-    "Seoul, South Korea", "Mexico City", "Remote - EMEA", "Doha, Qatar", "Lyon", "Vancouver, BC",
+    "Seoul, South Korea", "Mexico City", "Remote - EMEA", "Doha, Qatar", "Basel", "Israel, Tel Aviv", "Taiwan, Taipei", "Lyon", "Vancouver, BC",
     "Bengaluru, IN", "Berlin, DE", "Toronto, ON, CA", "Tel Aviv, IL",
 ])
 def test_other_countries_are_not(place):

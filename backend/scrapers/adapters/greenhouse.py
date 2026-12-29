@@ -84,9 +84,9 @@ class GreenhouseAdapter(BaseATSAdapter):
                 # Location handling
                 location_obj = j.get("location", {})
                 if isinstance(location_obj, dict):
-                    location_name = strip_html(location_obj.get("name", "US / Remote") or "US / Remote")
+                    location_name = strip_html(location_obj.get("name", "") or "")
                 else:
-                    location_name = strip_html(str(location_obj) or "US / Remote")
+                    location_name = strip_html(str(location_obj) or "")
 
                 content = strip_html(str(j.get("content", "")))
                 apply_url = str(j.get("absolute_url") or f"https://boards.greenhouse.io/{token}/jobs/{job_id}")

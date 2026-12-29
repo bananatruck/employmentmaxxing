@@ -181,7 +181,7 @@ class WorkdayAdapter(BaseATSAdapter):
                     if not any(kw in title.lower() for kw in TARGET_KEYWORDS):
                         continue
 
-                    location_name = strip_html(item.get("location", "US / Remote") or "US / Remote")
+                    location_name = strip_html(item.get("locationsText") or "")
                     posted_raw = item.get("postedOn", "")
                     posted_iso = parse_workday_relative_date(posted_raw)
 
@@ -198,6 +198,8 @@ class WorkdayAdapter(BaseATSAdapter):
                             if isinstance(detail_data, dict):
                                 job_info = detail_data.get("jobPostingInfo", {})
                                 if isinstance(job_info, dict):
+                                    places = [job_info.get("location"), *(job_info.get("additionalLocations") or [])]
+                                    location_name = "; ".join(filter(None, places)) or location_name
                                     desc_raw = job_info.get("jobDescription", "")
                                     if desc_raw:
                                         description = strip_html(desc_raw)

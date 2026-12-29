@@ -25,7 +25,7 @@ ELSEWHERE = [
     "brazil", "sao paulo", "são paulo", "argentina", "buenos aires", "colombia", "bogota", "chile", "peru", "costa rica",
     "uk", "united kingdom", "england", "scotland", "london", "manchester", "edinburgh", "cambridge, uk", "ireland", "dublin",
     "france", "paris", "germany", "berlin", "munich", "hamburg", "spain", "madrid", "barcelona", "portugal", "lisbon",
-    "italy", "milan", "netherlands", "amsterdam", "belgium", "brussels", "switzerland", "zurich", "zürich", "geneva",
+    "italy", "milan", "netherlands", "amsterdam", "belgium", "brussels", "switzerland", "zurich", "zürich", "geneva", "basel", "lausanne",
     "austria", "vienna", "sweden", "stockholm", "denmark", "copenhagen", "norway", "oslo", "finland", "helsinki", "poland",
     "warsaw", "krakow", "czech", "prague", "hungary", "budapest", "romania", "bucharest", "serbia", "belgrade", "greece",
     "athens", "ukraine", "estonia", "lithuania", "latvia", "bulgaria", "sofia", "croatia", "luxembourg", "turkey",

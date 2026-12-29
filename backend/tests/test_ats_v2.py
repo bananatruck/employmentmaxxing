@@ -159,3 +159,27 @@ def test_run_lock_prevents_overlap():
 
     database.release_ats_run_lock()
     assert database.is_ats_run_locked()["is_locked"] == 0
+
+
+def test_workday_place_comes_from_the_posting():
+    import asyncio
+
+    import httpx
+
+    from scrapers.adapters import WorkdayAdapter
+
+    def answer(request):
+        if request.method == "POST":
+            return httpx.Response(200, json={"total": 2, "jobPostings": [
+                {"title": "Software Engineer Intern", "externalPath": "/job/x/One_1", "locationsText": "2 Locations"},
+                {"title": "Data Science Intern", "externalPath": "/job/Israel-Tel-Aviv/Two_2", "locationsText": "Israel, Tel Aviv"},
+            ]})
+        if "One_1" in str(request.url):
+            return httpx.Response(200, json={"jobPostingInfo": {"location": "US, CA, Santa Clara", "additionalLocations": ["Germany, Munich"]}})
+        return httpx.Response(500)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            return await WorkdayAdapter().fetch_board_jobs({"tenant": "acme", "instance": "wd5", "site": "jobs"}, client)
+
+    assert [job.location for job in asyncio.run(run())] == ["US, CA, Santa Clara; Germany, Munich", "Israel, Tel Aviv"]

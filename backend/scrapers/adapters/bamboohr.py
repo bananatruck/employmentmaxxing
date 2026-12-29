@@ -59,9 +59,9 @@ class BambooHRAdapter(BaseATSAdapter):
                     city = loc_data.get("city", "")
                     state = loc_data.get("state", "")
                     loc_parts = [p for p in [city, state] if p]
-                    location_name = ", ".join(loc_parts) if loc_parts else "US / Remote"
+                    location_name = ", ".join(loc_parts) if loc_parts else ""
                 else:
-                    location_name = strip_html(str(loc_data) or "US / Remote")
+                    location_name = strip_html(str(loc_data) or "")
 
                 apply_url = f"https://{company_slug}.bamboohr.com/careers/{job_id}"
 

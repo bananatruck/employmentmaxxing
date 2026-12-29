@@ -68,11 +68,11 @@ class LeverAdapter(BaseATSAdapter):
 
                 categories = j.get("categories", {})
                 if isinstance(categories, dict):
-                    location_name = strip_html(categories.get("location", "US / Remote") or "US / Remote")
+                    location_name = strip_html(categories.get("location", "") or "")
                     team = categories.get("team", "")
                     commitment = categories.get("commitment", "")
                 else:
-                    location_name = "US / Remote"
+                    location_name = ""
                     team, commitment = "", ""
 
                 desc_plain = strip_html(str(j.get("descriptionPlain", "")))

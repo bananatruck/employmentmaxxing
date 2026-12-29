@@ -69,9 +69,9 @@ class AshbyAdapter(BaseATSAdapter):
                 if not job_id or not title:
                     continue
 
-                loc_val = j.get("location") or "US / Remote"
+                loc_val = j.get("location") or ""
                 if isinstance(loc_val, dict):
-                    location_name = strip_html(loc_val.get("name", "US / Remote"))
+                    location_name = strip_html(loc_val.get("name", ""))
                 else:
                     location_name = strip_html(str(loc_val))
 
