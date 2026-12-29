@@ -11,8 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from config import settings
 from utils.date_parser import normalize_posted_date
-from utils.exclusion_filter import is_job_eligible
-from utils.us_location import is_us_location
+from utils.intake import skip_reason
 
 
 DB_PATH = settings.db_path
@@ -182,6 +181,7 @@ def init_db():
         ("source_updated_at", "TEXT"),
         ("content_hash", "TEXT"),
         ("closed_at", "TEXT"),
+        ("link_checked_at", "TEXT"),
     ]
     for col_name, col_type in new_cols:
         if col_name not in existing_cols:
@@ -217,13 +217,7 @@ def insert_job(job_data: dict) -> bool:
     loc = job_data.get("location", "")
     title = job_data.get("title", "")
     
-    # 1. Location check
-    if not is_us_location(loc, title):
-        return False
-
-    # 2. Defense Contractor & Citizenship/Clearance exclusion check
-    eligible, _reason = is_job_eligible(job_data)
-    if not eligible:
+    if skip_reason(job_data):
         return False
 
     conn = get_connection()
@@ -245,14 +239,18 @@ def insert_job(job_data: dict) -> bool:
                 "UPDATE jobs SET all_sources = ? WHERE id = ?",
                 (json.dumps(current_sources), job_id),
             )
-            conn.commit()
+        conn.execute(  # back on its list after being taken off
+            "UPDATE jobs SET is_active = TRUE, closed_at = NULL WHERE id = ? AND closed_at IS NOT NULL AND ats_provider IS NULL",
+            (job_id,),
+        )
+        conn.commit()
         conn.close()
         return False
 
     now_iso = datetime.now().isoformat()
     # Normalize posted date into standardized YYYY-MM-DD
     raw_posted = job_data.get("date_posted")
-    clean_date_posted = normalize_posted_date(raw_posted, default_date=now_iso[:10])
+    clean_date_posted = normalize_posted_date(raw_posted, default_date="")
 
     desc_str = job_data.get("description", "")
     from analysis.classify import detect_experience_level, classify_job_type
@@ -292,6 +290,16 @@ def insert_job(job_data: dict) -> bool:
     return True
 
 
+POSTED = "COALESCE(NULLIF(j.date_posted, ''), substr(j.date_scraped, 1, 10))"
+SORTS = {
+    "earliest_release": f"{POSTED} DESC, j.date_scraped DESC",
+    "date_scraped": "j.date_scraped DESC",
+    "highest_match": f"cs.overall_score DESC NULLS LAST, {POSTED} DESC",
+    "company": "j.company COLLATE NOCASE ASC",
+}
+KNOWN_COMPANIES: list[str] = json.loads((Path(settings.data_dir) / "known_companies.json").read_text())
+
+
 def get_jobs(
     limit: int = 50,
     offset: int = 0,
@@ -300,76 +308,51 @@ def get_jobs(
     min_score: int | None = None,
     source: str | None = None,
     search: str | None = None,
-    max_days_old: int = 30,
-    sort_by: str = "earliest_release",  # Default: earliest_release (date_posted DESC)
-) -> list[dict]:
-    """Fetch jobs with category checkboxes, experience levels, and strict date_posted sorting."""
-    conn = get_connection()
-    query = """
-        SELECT j.*, cs.overall_score, cs.verdict, cs.apply_priority, cs.honest_take, ja.tech_stack
+    max_days_old: int | None = 30,
+    sort_by: str = "earliest_release",
+    known_only: bool = False,
+    ats_provider: str | None = None,
+    ats_board_key: str | None = None,
+) -> tuple[int, list[dict]]:
+    """How many open jobs match, and one page of them."""
+    where = ["j.is_active = TRUE"]
+    params: list = []
+
+    def need(condition: str, *values) -> None:
+        where.append(condition)
+        params.extend(values)
+
+    for column, wanted in (("j.job_type", job_types), ("j.experience_level", experience_levels)):
+        if wanted:
+            need(f"{column} IN ({','.join('?' * len(wanted))})", *wanted)
+    for column, value in (("j.source", source), ("j.ats_provider", ats_provider), ("j.ats_board_key", ats_board_key)):
+        if value:
+            need(f"{column} = ?", value)
+    if min_score is not None:
+        need("cs.overall_score >= ?", min_score)
+    if search:
+        need("(j.title LIKE ? OR j.company LIKE ? OR j.description LIKE ?)", *[f"%{search}%"] * 3)
+    if max_days_old is not None:
+        need(f"{POSTED} >= ?", (datetime.now() - timedelta(days=max_days_old)).strftime("%Y-%m-%d"))
+    if known_only:
+        name = "lower(j.company) = ? OR lower(j.company) LIKE ?"
+        need(f"({' OR '.join([name] * len(KNOWN_COMPANIES))})", *[v for c in KNOWN_COMPANIES for v in (c, f"{c} %")])
+
+    tables = f"""
         FROM jobs j
         LEFT JOIN chance_scores cs ON j.id = cs.job_id
         LEFT JOIN job_analysis ja ON j.id = ja.job_id
-        WHERE j.is_active = TRUE
+        WHERE {' AND '.join(where)}
     """
-    params: list = []
-
-    # 1. Multi-category checkboxes filter
-    if job_types and len(job_types) > 0:
-        placeholders = ",".join("?" for _ in job_types)
-        query += f" AND j.job_type IN ({placeholders})"
-        params.extend(job_types)
-
-    # 2. Multi experience level filter
-    if experience_levels and len(experience_levels) > 0:
-        placeholders = ",".join("?" for _ in experience_levels)
-        query += f" AND j.experience_level IN ({placeholders})"
-        params.extend(experience_levels)
-
-    # 3. Score filter
-    if min_score is not None:
-        query += " AND cs.overall_score >= ?"
-        params.append(min_score)
-
-    # 4. Source filter
-    if source:
-        query += " AND j.source = ?"
-        params.append(source)
-
-    # 5. Search query
-    if search:
-        query += " AND (j.title LIKE ? OR j.company LIKE ? OR j.description LIKE ?)"
-        params.extend([f"%{search}%"] * 3)
-
-    # 6. Sorting logic
-    if sort_by == "earliest_release":
-        # Strict actual posted date sorting (newest posted first)
-        query += " ORDER BY j.date_posted DESC, j.date_scraped DESC"
-    elif sort_by == "date_scraped":
-        query += " ORDER BY j.date_scraped DESC"
-    elif sort_by == "highest_match":
-        query += " ORDER BY cs.overall_score DESC NULLS LAST, j.date_posted DESC"
-    elif sort_by == "company":
-        query += " ORDER BY j.company ASC"
-    else:
-        query += " ORDER BY j.date_posted DESC"
-
-    query += " LIMIT ? OFFSET ?"
-    params.extend([limit, offset])
-
-    rows = conn.execute(query, params).fetchall()
+    conn = get_connection()
+    total = conn.execute(f"SELECT COUNT(*) {tables}", params).fetchone()[0]
+    rows = conn.execute(
+        f"""SELECT j.*, cs.overall_score, cs.verdict, cs.apply_priority, cs.honest_take, ja.tech_stack
+            {tables} ORDER BY {SORTS[sort_by]} LIMIT ? OFFSET ?""",
+        [*params, limit, offset],
+    ).fetchall()
     conn.close()
-
-    # Filter out defense / clearance / international
-    results = []
-    for row in rows:
-        job = dict(row)
-        if is_us_location(job["location"], job["title"]):
-            eligible, _reason = is_job_eligible(job)
-            if eligible:
-                results.append(job)
-
-    return results
+    return total, [dict(row) for row in rows]
 
 
 def get_job_by_id(job_id: str) -> dict | None:
@@ -393,28 +376,13 @@ def get_job_by_id(job_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-def get_job_count(job_types: list[str] | None = None) -> int:
-    """Get total eligible active job count."""
-    conn = get_connection()
-    if job_types and len(job_types) > 0:
-        placeholders = ",".join("?" for _ in job_types)
-        count = conn.execute(
-            f"SELECT COUNT(*) FROM jobs WHERE is_active = TRUE AND job_type IN ({placeholders})",
-            job_types,
-        ).fetchone()[0]
-    else:
-        count = conn.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE").fetchone()[0]
-    conn.close()
-    return count
-
-
-def get_unanalyzed_jobs(limit: int = 50) -> list[dict]:
+def get_unanalyzed_jobs(limit: int = -1) -> list[dict]:
     """Get unanalyzed jobs."""
     conn = get_connection()
     rows = conn.execute(
         """SELECT j.* FROM jobs j
            LEFT JOIN job_analysis ja ON j.id = ja.job_id
-           WHERE ja.job_id IS NULL AND j.description IS NOT NULL AND j.description != ''
+           WHERE ja.job_id IS NULL AND j.is_active = TRUE
            ORDER BY j.date_scraped DESC
            LIMIT ?""",
         (limit,),
@@ -423,7 +391,7 @@ def get_unanalyzed_jobs(limit: int = 50) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def get_unscored_jobs(limit: int = 50) -> list[dict]:
+def get_unscored_jobs(limit: int = -1) -> list[dict]:
     """Get unscored jobs."""
     conn = get_connection()
     rows = conn.execute(
@@ -929,11 +897,8 @@ def upsert_ats_job(job_data: dict) -> dict:
     loc = job_data.get("location", "")
     title = job_data.get("title", "")
 
-    if not is_us_location(loc, title):
-        return {"inserted": False, "is_new": False, "is_updated": False, "reason": "not_us"}
-
-    eligible, reason = is_job_eligible(job_data)
-    if not eligible:
+    reason = skip_reason(job_data)
+    if reason:
         return {"inserted": False, "is_new": False, "is_updated": False, "reason": reason}
 
     conn = get_connection()
@@ -950,7 +915,7 @@ def upsert_ats_job(job_data: dict) -> dict:
     desc = job_data.get("description", "")
     content_hash = compute_content_hash(title, loc, desc)
     raw_posted = job_data.get("date_posted")
-    clean_date_posted = normalize_posted_date(raw_posted, default_date=now_iso[:10])
+    clean_date_posted = normalize_posted_date(raw_posted, default_date="")
 
     existing = None
     if ats_provider and ats_board_key and ats_job_id:
@@ -1062,6 +1027,19 @@ def upsert_ats_job(job_data: dict) -> dict:
     conn.commit()
     conn.close()
     return {"inserted": True, "is_new": True, "is_updated": False, "job_id": job_id}
+
+
+def close_unlisted(source: str, listed: set[str]) -> int:
+    """Close the jobs of a source that it no longer lists. Rows found on a company board too are left to the board."""
+    conn = get_connection()
+    open_ids = [row["id"] for row in conn.execute(
+        "SELECT id FROM jobs WHERE source = ? AND is_active = TRUE AND ats_provider IS NULL", (source,)
+    )]
+    gone = [(datetime.now().isoformat(), job_id) for job_id in open_ids if job_id not in listed]
+    conn.executemany("UPDATE jobs SET is_active = FALSE, closed_at = ? WHERE id = ?", gone)
+    conn.commit()
+    conn.close()
+    return len(gone)
 
 
 def reconcile_board_deactivations(provider: str, board_key: str, current_scan_job_ids: list[str]) -> int:

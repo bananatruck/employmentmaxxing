@@ -39,5 +39,5 @@ def update_user_profile(profile: ProfileSchema, background_tasks: BackgroundTask
     """Save the profile and score every job again with it."""
     database.save_profile(profile.model_dump())
     database.clear_scores()
-    background_tasks.add_task(run_scoring_pipeline, limit=5000)
+    background_tasks.add_task(run_scoring_pipeline)
     return {"status": "success"}
