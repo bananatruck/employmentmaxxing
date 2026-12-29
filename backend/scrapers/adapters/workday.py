@@ -13,8 +13,8 @@ from urllib.parse import urlparse
 import httpx
 from clean_html import strip_html, is_senior_role
 from config import settings
-from scrapers.adapters.base import ATSJob, BaseATSAdapter
-from scrapers.jobspy_scraper import is_remote
+from scrapers.adapters.base import ATSJob, BaseATSAdapter, BoardError
+from analysis.classify import is_remote
 
 IDENTIFIER_REGEX = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
@@ -140,9 +140,9 @@ class WorkdayAdapter(BaseATSAdapter):
             }
 
             try:
-                resp = await client.post(jobs_endpoint, json=payload, timeout=12.0)
+                resp = await client.post(jobs_endpoint, json=payload)
                 if resp.status_code != 200:
-                    break
+                    raise BoardError(f"workday answered {resp.status_code}")
 
                 data = resp.json()
                 if not isinstance(data, dict):
@@ -184,14 +184,14 @@ class WorkdayAdapter(BaseATSAdapter):
                     posted_raw = item.get("postedOn", "")
                     posted_iso = parse_workday_relative_date(posted_raw)
 
-                    detail_url = f"https://{tenant}.{instance}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/job/{external_path}"
+                    detail_url = f"https://{tenant}.{instance}.myworkdayjobs.com/wday/cxs/{tenant}/{site}{external_path}"
                     apply_url = f"https://{tenant}.{instance}.myworkdayjobs.com/{site}{external_path}"
 
                     # Detail hydration
                     description = f"Workday posting at {company_name}: {title}."
 
                     try:
-                        detail_resp = await client.get(detail_url, timeout=8.0)
+                        detail_resp = await client.get(detail_url)
                         if detail_resp.status_code == 200:
                             detail_data = detail_resp.json()
                             if isinstance(detail_data, dict):
@@ -237,7 +237,7 @@ class WorkdayAdapter(BaseATSAdapter):
                 if total_reported and offset >= total_reported:
                     break
 
-            except (httpx.HTTPError, ValueError, Exception):
-                break
+            except (httpx.HTTPError, ValueError) as error:
+                raise BoardError(f"workday: {error}") from error
 
         return jobs

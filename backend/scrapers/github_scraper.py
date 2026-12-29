@@ -5,11 +5,12 @@ Fixed URL extraction: extracts clean href URLs from raw HTML <a> tags and markdo
 """
 
 import re
-import requests
+import httpx
 import traceback
 from datetime import datetime
 
 from config import settings
+from scrapers.http import client
 from database import insert_job, generate_job_id, log_scrape_start, log_scrape_end
 
 
@@ -90,10 +91,10 @@ def _fetch_readme(repo: str) -> str | None:
     ]
     for url in urls:
         try:
-            resp = requests.get(url, timeout=15)
+            resp = client.get(url)
             if resp.status_code == 200:
                 return resp.text
-        except requests.RequestException:
+        except httpx.HTTPError:
             continue
     return None
 
@@ -191,7 +192,7 @@ def _extract_job_from_row(cells: list[str], headers: list[str], repo_name: str) 
     except Exception:
         pass
 
-    from scrapers.jobspy_scraper import classify_job_type, detect_experience_level, is_remote
+    from analysis.classify import classify_job_type, detect_experience_level, is_remote
 
     return {
         "id": generate_job_id(company, title, location),

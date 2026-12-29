@@ -4,12 +4,12 @@ Scrapes niche quantum computing job boards for student/intern positions.
 """
 
 import re
-import requests
 import traceback
 from bs4 import BeautifulSoup
 
+from scrapers.http import client
 from database import insert_job, generate_job_id, log_scrape_start, log_scrape_end
-from scrapers.jobspy_scraper import classify_job_type, detect_experience_level, is_remote
+from analysis.classify import classify_job_type, detect_experience_level, is_remote
 
 
 QUANTUM_SOURCES = [
@@ -33,9 +33,7 @@ def _scrape_generic_careers_page(url: str, source_name: str) -> list[dict]:
     """
     jobs = []
     try:
-        resp = requests.get(url, timeout=15, headers={
-            "User-Agent": "Mozilla/5.0 (compatible; Employmentmaxxing/1.0; personal job tracker)"
-        })
+        resp = client.get(url)
         if resp.status_code != 200:
             print(f"   ⚠️ HTTP {resp.status_code} from {url}")
             return jobs

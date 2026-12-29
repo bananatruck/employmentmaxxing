@@ -9,8 +9,8 @@ from urllib.parse import urlparse
 
 import httpx
 from clean_html import strip_html
-from scrapers.adapters.base import ATSJob, BaseATSAdapter
-from scrapers.jobspy_scraper import is_remote
+from scrapers.adapters.base import ATSJob, BaseATSAdapter, BoardError
+from analysis.classify import is_remote
 
 SLUG_REGEX = re.compile(r"^[a-zA-Z0-9_\-]+$")
 ALLOWED_HOSTS = {"api.ashbyhq.com", "jobs.ashbyhq.com"}
@@ -46,9 +46,9 @@ class AshbyAdapter(BaseATSAdapter):
         url = f"https://api.ashbyhq.com/posting-api/job-board/{company_slug}?includeCompensation=true"
 
         try:
-            resp = await client.get(url, follow_redirects=True, timeout=12.0)
+            resp = await client.get(url, follow_redirects=True)
             if resp.status_code != 200:
-                return []
+                raise BoardError(f"{self.provider_name} answered {resp.status_code}")
 
             data = resp.json()
             if not isinstance(data, dict):
@@ -108,5 +108,5 @@ class AshbyAdapter(BaseATSAdapter):
 
             return jobs
 
-        except (httpx.HTTPError, ValueError, Exception):
-            return []
+        except (httpx.HTTPError, ValueError) as error:
+            raise BoardError(f"{self.provider_name}: {error}") from error

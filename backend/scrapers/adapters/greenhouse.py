@@ -9,8 +9,8 @@ from urllib.parse import urlparse
 
 import httpx
 from clean_html import strip_html
-from scrapers.adapters.base import ATSJob, BaseATSAdapter
-from scrapers.jobspy_scraper import is_remote
+from scrapers.adapters.base import ATSJob, BaseATSAdapter, BoardError
+from analysis.classify import is_remote
 
 TOKEN_REGEX = re.compile(r"^[a-zA-Z0-9_\-]+$")
 ALLOWED_HOSTS = {"boards-api.greenhouse.io", "boards.greenhouse.io", "job-boards.greenhouse.io"}
@@ -51,7 +51,7 @@ class GreenhouseAdapter(BaseATSAdapter):
         try:
             resp = await client.get(url, follow_redirects=False)
             if resp.status_code != 200:
-                return []
+                raise BoardError(f"{self.provider_name} answered {resp.status_code}")
 
             # Safety check on final URL after redirects if any
             if resp.has_redirect_location and not is_approved_host(str(resp.headers.get("location", ""))):
@@ -110,6 +110,7 @@ class GreenhouseAdapter(BaseATSAdapter):
                     location=location_name,
                     description=content if content else f"Position at {company_name}: {title}.",
                     apply_url=apply_url,
+                    posted_at=str(j.get("first_published") or "")[:10] or None,
                     updated_at=updated_at,
                     is_remote=is_remote(title, location_name, content),
                     raw_data={
@@ -124,5 +125,5 @@ class GreenhouseAdapter(BaseATSAdapter):
 
             return jobs
 
-        except (httpx.HTTPError, ValueError, Exception):
-            return []
+        except (httpx.HTTPError, ValueError) as error:
+            raise BoardError(f"{self.provider_name}: {error}") from error

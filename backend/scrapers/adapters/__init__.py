@@ -7,7 +7,6 @@ from .greenhouse import GreenhouseAdapter
 from .workday import WorkdayAdapter
 from .lever import LeverAdapter
 from .ashby import AshbyAdapter
-from .smartrecruiters import SmartRecruitersAdapter
 from .bamboohr import BambooHRAdapter
 
 __all__ = [
@@ -17,7 +16,6 @@ __all__ = [
     "WorkdayAdapter",
     "LeverAdapter",
     "AshbyAdapter",
-    "SmartRecruitersAdapter",
     "BambooHRAdapter",
 ]
 

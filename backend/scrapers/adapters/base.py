@@ -10,6 +10,10 @@ from typing import Any
 import httpx
 
 
+class BoardError(Exception):
+    """A board could not be read. Its jobs must not be marked closed because of it."""
+
+
 @dataclass
 class ATSJob:
     """Normalized ATS Job listing contract across all providers."""
@@ -28,7 +32,7 @@ class ATSJob:
 
     def to_dict(self) -> dict[str, Any]:
         """Convert normalized ATSJob to database job dict format."""
-        from scrapers.jobspy_scraper import classify_job_type, detect_experience_level
+        from analysis.classify import classify_job_type, detect_experience_level
 
         exp_level = detect_experience_level(self.title, self.description)
         j_type = classify_job_type(self.title, self.description)

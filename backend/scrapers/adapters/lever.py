@@ -10,8 +10,8 @@ from urllib.parse import urlparse
 
 import httpx
 from clean_html import strip_html
-from scrapers.adapters.base import ATSJob, BaseATSAdapter
-from scrapers.jobspy_scraper import is_remote
+from scrapers.adapters.base import ATSJob, BaseATSAdapter, BoardError
+from analysis.classify import is_remote
 
 SLUG_REGEX = re.compile(r"^[a-zA-Z0-9_\-]+$")
 ALLOWED_HOSTS = {"api.lever.co", "jobs.lever.co"}
@@ -47,9 +47,9 @@ class LeverAdapter(BaseATSAdapter):
         url = f"https://api.lever.co/v0/postings/{company_slug}?mode=json"
 
         try:
-            resp = await client.get(url, follow_redirects=True, timeout=12.0)
+            resp = await client.get(url, follow_redirects=True)
             if resp.status_code != 200:
-                return []
+                raise BoardError(f"{self.provider_name} answered {resp.status_code}")
 
             raw_jobs = resp.json()
             if not isinstance(raw_jobs, list):
@@ -111,5 +111,5 @@ class LeverAdapter(BaseATSAdapter):
 
             return jobs
 
-        except (httpx.HTTPError, ValueError, Exception):
-            return []
+        except (httpx.HTTPError, ValueError) as error:
+            raise BoardError(f"{self.provider_name}: {error}") from error

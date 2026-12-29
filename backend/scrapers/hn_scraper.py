@@ -4,12 +4,12 @@ Parses the monthly HN "Who is Hiring?" threads via the Algolia API (free, offici
 """
 
 import re
-import requests
 import traceback
 from datetime import datetime
 
+from scrapers.http import client
 from database import insert_job, generate_job_id, log_scrape_start, log_scrape_end
-from scrapers.jobspy_scraper import classify_job_type, detect_experience_level, is_remote
+from analysis.classify import classify_job_type, detect_experience_level, is_remote
 
 
 # HN Algolia search API
@@ -30,12 +30,12 @@ RELEVANT_KEYWORDS = [
 def _find_latest_hiring_thread() -> dict | None:
     """Find the most recent 'Who is hiring?' thread."""
     try:
-        resp = requests.get(HN_SEARCH_URL, params={
+        resp = client.get(HN_SEARCH_URL, params={
             "query": "\"Ask HN: Who is hiring?\"",
             "tags": "story",
             "numericFilters": "created_at_i>0",
             "hitsPerPage": 5,
-        }, timeout=15)
+        })
 
         if resp.status_code != 200:
             return None
@@ -57,11 +57,11 @@ def _find_latest_hiring_thread() -> dict | None:
 def _fetch_comments(story_id: int, page: int = 0) -> list[dict]:
     """Fetch comments from a HN story via Algolia."""
     try:
-        resp = requests.get(HN_SEARCH_URL, params={
+        resp = client.get(HN_SEARCH_URL, params={
             "tags": f"comment,story_{story_id}",
             "hitsPerPage": 100,
             "page": page,
-        }, timeout=15)
+        })
 
         if resp.status_code != 200:
             return []

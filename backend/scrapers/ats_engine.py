@@ -1,13 +1,9 @@
 """
-Employmentmaxxing — Async ATS Crawl Engine
-Orchestrates high-concurrency, incremental scanning of global Greenhouse & Workday boards,
-with rate limiting, backoff jitter, run locks, checkpointing, and safe deactivation.
+Reads every company board in the registry and keeps the jobs table in step.
+Pacing, retries and robots.txt are handled by scrapers/http.py.
 """
 
 import asyncio
-import random
-import time
-import traceback
 from datetime import datetime
 from typing import Any
 
@@ -27,13 +23,10 @@ from scrapers.adapters import (
     WorkdayAdapter,
     LeverAdapter,
     AshbyAdapter,
-    SmartRecruitersAdapter,
     BambooHRAdapter,
 )
+from scrapers.http import async_client
 from scrapers.registry import seed_default_registry
-
-USER_AGENT = "Employmentmaxxing/2.1 (contact@employmentmaxxing.internal; +https://github.com/keshjindal/employmentmaxxing)"
-
 
 class ATSCrawlEngine:
     """Async engine managing multi-provider ATS crawlers with bounded concurrency."""
@@ -44,51 +37,8 @@ class ATSCrawlEngine:
             "workday": WorkdayAdapter(),
             "lever": LeverAdapter(),
             "ashby": AshbyAdapter(),
-            "smartrecruiters": SmartRecruitersAdapter(),
             "bamboohr": BambooHRAdapter(),
         }
-        self.global_limit = getattr(settings, "ats_concurrency_limit", 15)
-        self.per_host_limit = getattr(settings, "ats_per_host_concurrency", 3)
-        self.max_retries = getattr(settings, "ats_max_retries", 3)
-
-        self.global_semaphore = asyncio.Semaphore(self.global_limit)
-        self.host_semaphores: dict[str, asyncio.Semaphore] = {}
-
-    def _get_host_semaphore(self, url: str) -> asyncio.Semaphore:
-        try:
-            host = httpx.URL(url).host
-        except Exception:
-            host = "default"
-        if host not in self.host_semaphores:
-            self.host_semaphores[host] = asyncio.Semaphore(self.per_host_limit)
-        return self.host_semaphores[host]
-
-    async def _fetch_with_backoff(self, req_func, url: str, *args, **kwargs) -> httpx.Response:
-        """Execute HTTP request with exponential backoff, jitter, and Retry-After support."""
-        host_sem = self._get_host_semaphore(url)
-
-        for attempt in range(self.max_retries + 1):
-            async with self.global_semaphore:
-                async with host_sem:
-                    try:
-                        resp = await req_func(url, *args, **kwargs)
-                        if resp.status_code == 429:
-                            retry_after = resp.headers.get("Retry-After")
-                            wait_sec = float(retry_after) if retry_after and retry_after.isdigit() else (2.0 ** attempt) + random.uniform(0.1, 0.5)
-                            await asyncio.sleep(min(wait_sec, 15.0))
-                            continue
-                        elif resp.status_code >= 500:
-                            wait_sec = (1.5 ** attempt) + random.uniform(0.1, 0.5)
-                            await asyncio.sleep(min(wait_sec, 10.0))
-                            continue
-                        return resp
-                    except (httpx.TimeoutException, httpx.NetworkError):
-                        if attempt == self.max_retries:
-                            raise
-                        wait_sec = (1.5 ** attempt) + random.uniform(0.1, 0.5)
-                        await asyncio.sleep(min(wait_sec, 10.0))
-
-        raise httpx.RequestError(f"Max retries reached for {url}")
 
     async def scan_single_board(self, board: dict[str, Any], client: httpx.AsyncClient) -> dict[str, Any]:
         """Scan a single ATS board, upsert postings, and reconcile deactivations if 100% successful."""
@@ -148,7 +98,7 @@ class ATSCrawlEngine:
             update_ats_board_scan_status(provider, board_key, success=True, job_count=stats["jobs_found"])
             record_ats_checkpoint(provider, board_key, status="completed", jobs_found=stats["jobs_found"])
 
-        except Exception as e:
+        except Exception as e:  # one bad board must not stop the others
             err_msg = str(e)
             stats["error"] = err_msg
             update_ats_board_scan_status(provider, board_key, success=False, error=err_msg)
@@ -171,23 +121,13 @@ async def run_ats_incremental_scan(providers: list[str] | None = None) -> dict[s
 
     try:
         seed_default_registry()
-        enabled = providers or getattr(
-            settings,
-            "ats_enabled_providers",
-            ["greenhouse", "workday", "lever", "ashby", "smartrecruiters", "bamboohr"],
-        )
+        enabled = providers or settings.ats_enabled_providers
 
         all_boards = []
         for p in enabled:
             all_boards.extend(get_ats_boards(provider=p, status=None))
 
         engine = ATSCrawlEngine()
-
-        headers = {
-            "User-Agent": USER_AGENT,
-            "Accept": "application/json, text/plain, */*",
-        }
-        timeout = httpx.Timeout(connect=5.0, read=15.0, write=10.0, pool=30.0)
 
         total_stats = {
             "status": "completed",
@@ -205,16 +145,20 @@ async def run_ats_incremental_scan(providers: list[str] | None = None) -> dict[s
             "errors": [],
         }
 
-        async with httpx.AsyncClient(headers=headers, timeout=timeout, follow_redirects=True) as client:
-            tasks = [engine.scan_single_board(b, client) for b in all_boards]
-            results = await asyncio.gather(*tasks, return_exceptions=True)
+        async with async_client() as client:
+            # One line per server. Greenhouse, Lever and Ashby each serve every board
+            # from one address; Workday and BambooHR give each company its own.
+            lines: dict[str, list[dict[str, Any]]] = {}
+            for board in all_boards:
+                own_server = board["provider"] in ("workday", "bamboohr")
+                lines.setdefault(board["board_key"] if own_server else board["provider"], []).append(board)
+
+            async def scan(line: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                return [await engine.scan_single_board(board, client) for board in line]
+
+            results = [result for line in await asyncio.gather(*map(scan, lines.values())) for result in line]
 
             for res in results:
-                if isinstance(res, Exception):
-                    total_stats["boards_failed"] += 1
-                    total_stats["errors"].append(str(res))
-                    continue
-
                 total_stats["boards_scanned"] += 1
                 if res["success"]:
                     total_stats["boards_success"] += 1

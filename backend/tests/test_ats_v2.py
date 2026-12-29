@@ -24,27 +24,6 @@ from database import is_ats_run_locked
 from scrapers.ats_engine import run_ats_incremental_scan
 
 
-TEST_DB = str(BASE_DIR / "test_employmentmaxxing.db")
-database.DB_PATH = TEST_DB
-settings.db_path = TEST_DB
-
-
-def setup_test_db():
-    """Ensure isolated test database schema is initialized and test fixtures cleared before each test run."""
-    database.DB_PATH = TEST_DB
-    settings.db_path = TEST_DB
-    database.init_db()
-    database.release_ats_run_lock()
-    conn = database.get_connection()
-    conn.execute("DELETE FROM jobs WHERE ats_job_id IN ('gh_12345', 'job_1', 'job_2')")
-    conn.execute("DELETE FROM ats_boards WHERE board_key IN ('testboard', 'deact_test_board')")
-    conn.commit()
-    conn.close()
-
-
-
-
-
 def test_greenhouse_token_and_host_validation():
     assert validate_greenhouse_token("openai") is True
     assert validate_greenhouse_token("scale-ai") is True
@@ -85,8 +64,6 @@ def test_registry_seeding_and_discovery():
     assert counts["workday"] > 0
     assert counts["lever"] > 0
     assert counts["ashby"] > 0
-    assert counts["smartrecruiters"] > 0
-    assert counts["bamboohr"] > 0
 
     res_gh = discover_board_from_url("https://boards.greenhouse.io/testboard", company_name="Test Company")
     assert res_gh is not None and res_gh["board_key"] == "testboard"
@@ -96,9 +73,6 @@ def test_registry_seeding_and_discovery():
 
     res_ashby = discover_board_from_url("https://jobs.ashbyhq.com/testashby", company_name="Test Ashby")
     assert res_ashby is not None and res_ashby["provider"] == "ashby" and res_ashby["board_key"] == "testashby"
-
-    res_smart = discover_board_from_url("https://jobs.smartrecruiters.com/testsmart", company_name="Test Smart")
-    assert res_smart is not None and res_smart["provider"] == "smartrecruiters"
 
     res_bamboo = discover_board_from_url("https://testbamboo.bamboohr.com/careers", company_name="Test Bamboo")
     assert res_bamboo is not None and res_bamboo["provider"] == "bamboohr" and res_bamboo["board_key"] == "testbamboo"
@@ -185,22 +159,3 @@ def test_run_lock_prevents_overlap():
 
     database.release_ats_run_lock()
     assert database.is_ats_run_locked()["is_locked"] == 0
-
-
-if __name__ == "__main__":
-    setup_test_db()
-    test_greenhouse_token_and_host_validation()
-    print("✅ Greenhouse token & host validation test passed")
-    test_workday_url_parsing()
-    print("✅ Workday URL parsing test passed")
-    test_workday_relative_date_parsing()
-    print("✅ Workday relative date parsing test passed")
-    test_registry_seeding_and_discovery()
-    print("✅ Registry seeding & discovery test passed")
-    test_ats_job_upsert_and_content_hash()
-    print("✅ ATS job upsert & content hash test passed")
-    test_deactivation_on_success_only()
-    print("✅ Deactivation on success test passed")
-    test_run_lock_prevents_overlap()
-    print("✅ Run lock prevention test passed")
-    print("\n🎉 ALL ATS 2.1 UNIT & INTEGRATION TESTS PASSED SUCCESSFULLY!")
